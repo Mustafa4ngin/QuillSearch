@@ -62,7 +62,7 @@ func (t *StandardTokenizer) Tokenize(text string) []document.Token {
 }
 
 func isTokenChar(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_'
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\''
 }
 
 // WhitespaceTokenizer splits text only on whitespace, preserving punctuation
