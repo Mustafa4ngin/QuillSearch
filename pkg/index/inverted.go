@@ -271,3 +271,28 @@ func (idx *InvertedIndex) FieldDocFreq(field, term string) int {
 	}
 	return pl.DocFreq
 }
+
+// AllDocIDs returns all internal document IDs currently in the index.
+func (idx *InvertedIndex) AllDocIDs() []uint64 {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	ids := make([]uint64, 0, len(idx.docIDMap))
+	for _, id := range idx.docIDMap {
+		ids = append(ids, id)
+	}
+	return ids
+}
+
+// ExternalID converts an internal numeric doc ID back to the string ID.
+func (idx *InvertedIndex) ExternalID(internalID uint64) (string, bool) {
+	idx.mu.RLock()
+	defer idx.mu.RUnlock()
+
+	for ext, internal := range idx.docIDMap {
+		if internal == internalID {
+			return ext, true
+		}
+	}
+	return "", false
+}
