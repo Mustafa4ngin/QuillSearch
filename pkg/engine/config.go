@@ -68,3 +68,16 @@ func (c Config) WithWAL(enable bool) Config {
 	c.EnableWAL = enable
 	return c
 }
+
+// WithSnippetConfig sets snippet extraction parameters.
+func (c Config) WithSnippetConfig(maxLen, frags int) Config {
+	c.SnippetMaxLen = maxLen
+	c.SnippetFrags = frags
+	return c
+}
+
+// WithFlushThreshold sets the document count threshold for auto-flush.
+func (c Config) WithFlushThreshold(n int) Config {
+	c.FlushThreshold = n
+	return c
+}
