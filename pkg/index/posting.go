@@ -56,6 +56,19 @@ func (pl *PostingList) Add(docID uint64, positions []uint32) {
 	pl.DocFreq++
 }
 
+// Remove removes the posting for the given docID. Returns true if found.
+func (pl *PostingList) Remove(docID uint64) bool {
+	idx := sort.Search(len(pl.Postings), func(i int) bool {
+		return pl.Postings[i].DocID >= docID
+	})
+	if idx >= len(pl.Postings) || pl.Postings[idx].DocID != docID {
+		return false
+	}
+	pl.Postings = append(pl.Postings[:idx], pl.Postings[idx+1:]...)
+	pl.DocFreq--
+	return true
+}
+
 // Get returns the posting for the given docID or nil if not found.
 func (pl *PostingList) Get(docID uint64) *Posting {
 	idx := sort.Search(len(pl.Postings), func(i int) bool {

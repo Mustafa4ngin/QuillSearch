@@ -405,3 +405,104 @@ func TestSkipList_UpdateValue(t *testing.T) {
 		t.Errorf("expected 1 entry, got %d", sl.Len())
 	}
 }
+
+func TestInvertedIndex_ExternalID_ReverseMap(t *testing.T) {
+	idx := makeTestIndex()
+	docID := idx.IndexDocument(makeDoc("doc1", map[string]string{"body": "hello"}))
+
+	ext, ok := idx.ExternalID(docID)
+	if !ok {
+		t.Fatal("expected ExternalID to find doc1")
+	}
+	if ext != "doc1" {
+		t.Errorf("expected 'doc1', got %q", ext)
+	}
+
+	_, ok = idx.ExternalID(99999)
+	if ok {
+		t.Error("expected false for nonexistent internal ID")
+	}
+}
+
+func TestInvertedIndex_ExternalID_AfterDelete(t *testing.T) {
+	idx := makeTestIndex()
+	id1 := idx.IndexDocument(makeDoc("doc1", map[string]string{"body": "hello"}))
+	id2 := idx.IndexDocument(makeDoc("doc2", map[string]string{"body": "world"}))
+
+	idx.DeleteDocument("doc1")
+
+	_, ok := idx.ExternalID(id1)
+	if ok {
+		t.Error("deleted doc should not be found via ExternalID")
+	}
+
+	ext, ok := idx.ExternalID(id2)
+	if !ok || ext != "doc2" {
+		t.Error("doc2 should still be accessible")
+	}
+}
+
+func TestInvertedIndex_AvgDocLength_AfterDelete(t *testing.T) {
+	idx := makeTestIndex()
+	idx.IndexDocument(makeDoc("doc1", map[string]string{"body": "one two"}))
+	idx.IndexDocument(makeDoc("doc2", map[string]string{"body": "one two three four"}))
+	idx.IndexDocument(makeDoc("doc3", map[string]string{"body": "one two three four five six"}))
+
+	avg := idx.AvgDocLength("body")
+	if avg != 4.0 {
+		t.Errorf("expected avg 4.0, got %f", avg)
+	}
+
+	idx.DeleteDocument("doc3")
+	avg = idx.AvgDocLength("body")
+	if avg != 3.0 {
+		t.Errorf("expected avg 3.0 after delete, got %f", avg)
+	}
+}
+
+func TestInvertedIndex_TargetedDelete_PostingCleanup(t *testing.T) {
+	idx := makeTestIndex()
+	idx.IndexDocument(makeDoc("doc1", map[string]string{"body": "alpha beta"}))
+	idx.IndexDocument(makeDoc("doc2", map[string]string{"body": "beta gamma"}))
+	idx.IndexDocument(makeDoc("doc3", map[string]string{"body": "gamma delta"}))
+
+	idx.DeleteDocument("doc2")
+
+	if pl := idx.GetPostingList("body", "beta"); pl == nil || pl.DocFreq != 1 {
+		t.Error("'beta' should have 1 posting after deleting doc2")
+	}
+	if pl := idx.GetPostingList("body", "gamma"); pl == nil || pl.DocFreq != 1 {
+		t.Error("'gamma' should have 1 posting after deleting doc2")
+	}
+	if pl := idx.GetPostingList("body", "alpha"); pl == nil || pl.DocFreq != 1 {
+		t.Error("'alpha' should be untouched")
+	}
+	if pl := idx.GetPostingList("body", "delta"); pl == nil || pl.DocFreq != 1 {
+		t.Error("'delta' should be untouched")
+	}
+}
+
+func TestPostingList_Remove(t *testing.T) {
+	pl := NewPostingList("test")
+	pl.Add(1, []uint32{0})
+	pl.Add(3, []uint32{1})
+	pl.Add(5, []uint32{2})
+
+	ok := pl.Remove(3)
+	if !ok {
+		t.Fatal("Remove should return true for existing doc")
+	}
+	if pl.DocFreq != 2 {
+		t.Errorf("expected 2 docs after remove, got %d", pl.DocFreq)
+	}
+
+	ok = pl.Remove(99)
+	if ok {
+		t.Error("Remove should return false for nonexistent doc")
+	}
+
+	ids := pl.DocIDs()
+	if len(ids) != 2 || ids[0] != 1 || ids[1] != 5 {
+		t.Errorf("unexpected doc IDs after remove: %v", ids)
+	}
+}

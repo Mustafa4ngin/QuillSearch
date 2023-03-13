@@ -251,20 +251,18 @@ func (e *Executor) evaluateWildcard(node *Node, field string) *index.PostingList
 }
 
 func (e *Executor) evaluateMatchAll(field string) *index.PostingList {
-	terms := e.idx.FieldTerms(field)
-	var result *index.PostingList
-
-	for _, term := range terms {
-		pl := e.idx.GetPostingList(field, term)
-		if pl == nil {
-			continue
-		}
-		if result == nil {
-			result = pl
-		} else {
-			result = result.Union(pl)
-		}
+	allIDs := e.idx.AllDocIDs()
+	if len(allIDs) == 0 {
+		return nil
 	}
 
+	result := index.NewPostingList("*")
+	for _, id := range allIDs {
+		result.Postings = append(result.Postings, index.Posting{
+			DocID:    id,
+			TermFreq: 1,
+		})
+		result.DocFreq++
+	}
 	return result
 }

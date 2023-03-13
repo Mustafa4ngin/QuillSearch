@@ -19,9 +19,13 @@ type InvertedIndex struct {
 	docCount      atomic.Int64
 	docLengths    map[uint64]map[string]int
 	docIDMap      map[string]uint64
+	reverseIDMap  map[uint64]string
+	docTermKeys   map[uint64][]string
 	nextDocID     uint64
 	analyzer      *analyzer.FieldAnalyzers
 	storedFields  map[uint64]map[string]string
+	fieldLenSum   map[string]int64
+	fieldDocCount map[string]int
 }
 
 // NewInvertedIndex creates an empty inverted index with the given analyzer config.
@@ -31,8 +35,12 @@ func NewInvertedIndex(fa *analyzer.FieldAnalyzers) *InvertedIndex {
 		fieldPostings: make(map[string]map[string]*PostingList),
 		docLengths:    make(map[uint64]map[string]int),
 		docIDMap:      make(map[string]uint64),
+		reverseIDMap:  make(map[uint64]string),
+		docTermKeys:   make(map[uint64][]string),
 		analyzer:      fa,
 		storedFields:  make(map[uint64]map[string]string),
+		fieldLenSum:   make(map[string]int64),
+		fieldDocCount: make(map[string]int),
 	}
 }
 
@@ -51,10 +59,13 @@ func (idx *InvertedIndex) IndexDocument(doc *document.Document) uint64 {
 	docID := idx.nextDocID
 	idx.nextDocID++
 	idx.docIDMap[doc.ID] = docID
+	idx.reverseIDMap[docID] = doc.ID
 	idx.docCount.Add(1)
 
 	idx.docLengths[docID] = make(map[string]int)
 	idx.storedFields[docID] = make(map[string]string)
+
+	var termKeys []string
 
 	for _, field := range doc.Fields {
 		if field.Store {
@@ -66,7 +77,11 @@ func (idx *InvertedIndex) IndexDocument(doc *document.Document) uint64 {
 		}
 
 		tokens := idx.analyzer.AnalyzeField(field.Name, field.Value)
-		idx.docLengths[docID][field.Name] = len(tokens)
+		tokenCount := len(tokens)
+		idx.docLengths[docID][field.Name] = tokenCount
+
+		idx.fieldLenSum[field.Name] += int64(tokenCount)
+		idx.fieldDocCount[field.Name]++
 
 		positions := make(map[string][]uint32)
 		for _, tok := range tokens {
@@ -79,6 +94,7 @@ func (idx *InvertedIndex) IndexDocument(doc *document.Document) uint64 {
 
 		for term, pos := range positions {
 			globalKey := field.Name + "\x00" + term
+			termKeys = append(termKeys, globalKey)
 
 			if _, ok := idx.postings[globalKey]; !ok {
 				idx.postings[globalKey] = NewPostingList(term)
@@ -92,6 +108,7 @@ func (idx *InvertedIndex) IndexDocument(doc *document.Document) uint64 {
 		}
 	}
 
+	idx.docTermKeys[docID] = termKeys
 	return docID
 }
 
@@ -107,46 +124,62 @@ func (idx *InvertedIndex) DeleteDocument(id string) bool {
 
 	idx.removeDocLocked(docID)
 	delete(idx.docIDMap, id)
+	delete(idx.reverseIDMap, docID)
 	idx.docCount.Add(-1)
 	return true
 }
 
 func (idx *InvertedIndex) removeDocLocked(docID uint64) {
+	if lengths, ok := idx.docLengths[docID]; ok {
+		for field, length := range lengths {
+			idx.fieldLenSum[field] -= int64(length)
+			idx.fieldDocCount[field]--
+			if idx.fieldDocCount[field] <= 0 {
+				delete(idx.fieldLenSum, field)
+				delete(idx.fieldDocCount, field)
+			}
+		}
+	}
 	delete(idx.docLengths, docID)
 	delete(idx.storedFields, docID)
 
-	for key, pl := range idx.postings {
-		newPostings := make([]Posting, 0, len(pl.Postings))
-		for _, p := range pl.Postings {
-			if p.DocID != docID {
-				newPostings = append(newPostings, p)
+	termKeys := idx.docTermKeys[docID]
+	delete(idx.docTermKeys, docID)
+
+	seen := make(map[string]struct{}, len(termKeys))
+	for _, globalKey := range termKeys {
+		if _, dup := seen[globalKey]; dup {
+			continue
+		}
+		seen[globalKey] = struct{}{}
+
+		if pl, ok := idx.postings[globalKey]; ok {
+			pl.Remove(docID)
+			if pl.DocFreq == 0 {
+				delete(idx.postings, globalKey)
 			}
 		}
-		if len(newPostings) == 0 {
-			delete(idx.postings, key)
-		} else {
-			pl.Postings = newPostings
-			pl.DocFreq = len(newPostings)
-		}
-	}
 
-	for field, terms := range idx.fieldPostings {
-		for term, pl := range terms {
-			newPostings := make([]Posting, 0, len(pl.Postings))
-			for _, p := range pl.Postings {
-				if p.DocID != docID {
-					newPostings = append(newPostings, p)
+		sepIdx := 0
+		for i := 0; i < len(globalKey); i++ {
+			if globalKey[i] == '\x00' {
+				sepIdx = i
+				break
+			}
+		}
+		field := globalKey[:sepIdx]
+		term := globalKey[sepIdx+1:]
+
+		if terms, ok := idx.fieldPostings[field]; ok {
+			if pl, ok := terms[term]; ok {
+				pl.Remove(docID)
+				if pl.DocFreq == 0 {
+					delete(terms, term)
 				}
 			}
-			if len(newPostings) == 0 {
-				delete(terms, term)
-			} else {
-				pl.Postings = newPostings
-				pl.DocFreq = len(newPostings)
+			if len(terms) == 0 {
+				delete(idx.fieldPostings, field)
 			}
-		}
-		if len(terms) == 0 {
-			delete(idx.fieldPostings, field)
 		}
 	}
 }
@@ -191,18 +224,11 @@ func (idx *InvertedIndex) AvgDocLength(field string) float64 {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 
-	total := 0
-	count := 0
-	for _, lengths := range idx.docLengths {
-		if l, ok := lengths[field]; ok {
-			total += l
-			count++
-		}
-	}
+	count := idx.fieldDocCount[field]
 	if count == 0 {
 		return 0
 	}
-	return float64(total) / float64(count)
+	return float64(idx.fieldLenSum[field]) / float64(count)
 }
 
 // GetStoredFields returns the stored fields for a document.
@@ -289,10 +315,6 @@ func (idx *InvertedIndex) ExternalID(internalID uint64) (string, bool) {
 	idx.mu.RLock()
 	defer idx.mu.RUnlock()
 
-	for ext, internal := range idx.docIDMap {
-		if internal == internalID {
-			return ext, true
-		}
-	}
-	return "", false
+	ext, ok := idx.reverseIDMap[internalID]
+	return ext, ok
 }
