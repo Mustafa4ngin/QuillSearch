@@ -99,6 +99,8 @@ func (s *TFIDF) computeIDF(docCount, docFreq float64) float64 {
 func (s *TFIDF) ScoreMultiTerm(idx *index.InvertedIndex, docID uint64, field string, terms []string, boost float64) float64 {
 	totalScore := 0.0
 	docCount := float64(idx.DocCount())
+	avgLen := idx.AvgDocLength(field)
+	docLen := float64(idx.DocLength(docID, field))
 
 	for _, term := range terms {
 		pl := idx.GetPostingList(field, term)
@@ -115,8 +117,8 @@ func (s *TFIDF) ScoreMultiTerm(idx *index.InvertedIndex, docID uint64, field str
 			TermFreq:    float64(posting.TermFreq),
 			DocFreq:     float64(pl.DocFreq),
 			DocCount:    docCount,
-			FieldLength: float64(idx.DocLength(docID, field)),
-			AvgFieldLen: idx.AvgDocLength(field),
+			FieldLength: docLen,
+			AvgFieldLen: avgLen,
 			Boost:       boost,
 		}
 

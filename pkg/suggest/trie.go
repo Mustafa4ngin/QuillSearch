@@ -206,15 +206,23 @@ func (t *Trie) findNode(prefix string) *trieNode {
 }
 
 func (t *Trie) collectAll(node *trieNode, prefix string, results *[]Suggestion) {
+	buf := make([]rune, 0, len(prefix)+16)
+	buf = append(buf, []rune(prefix)...)
+	t.collectAllBuf(node, buf, results)
+}
+
+func (t *Trie) collectAllBuf(node *trieNode, buf []rune, results *[]Suggestion) {
 	if node.isEnd {
 		*results = append(*results, Suggestion{
-			Text:    prefix,
+			Text:    string(buf),
 			Freq:    node.freq,
 			Payload: node.payload,
 		})
 	}
 	for r, child := range node.children {
-		t.collectAll(child, prefix+string(r), results)
+		buf = append(buf, r)
+		t.collectAllBuf(child, buf, results)
+		buf = buf[:len(buf)-1]
 	}
 }
 

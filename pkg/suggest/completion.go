@@ -47,14 +47,19 @@ func (ce *CompletionEngine) Complete(prefix string, maxResults int) []Suggestion
 func (ce *CompletionEngine) FuzzyComplete(prefix string, maxResults int) []Suggestion {
 	prefix = strings.ToLower(prefix)
 
+	perVariantLimit := maxResults * 2
+	if perVariantLimit < 20 {
+		perVariantLimit = 20
+	}
+
 	seen := make(map[string]Suggestion)
-	for _, s := range ce.trie.Suggest(prefix, 0) {
+	for _, s := range ce.trie.Suggest(prefix, perVariantLimit) {
 		seen[s.Text] = s
 	}
 
 	variants := editDistance1(prefix)
 	for _, v := range variants {
-		for _, s := range ce.trie.Suggest(v, 0) {
+		for _, s := range ce.trie.Suggest(v, perVariantLimit) {
 			if _, ok := seen[s.Text]; !ok {
 				s.Score = 0.8
 				seen[s.Text] = s

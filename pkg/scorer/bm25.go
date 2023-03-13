@@ -11,6 +11,7 @@ import (
 type Scorer interface {
 	Score(params ScoreParams) float64
 	Name() string
+	RankDocuments(idx *index.InvertedIndex, docIDs []uint64, field string, terms []string, boost float64) []ScoredDoc
 }
 
 // ScoreParams contains the inputs needed for scoring a single

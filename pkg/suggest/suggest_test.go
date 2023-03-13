@@ -264,3 +264,31 @@ func TestTrie_Payload(t *testing.T) {
 		t.Errorf("expected payload 'Search Engine', got %q", results[0].Payload)
 	}
 }
+
+func TestTrie_CollectAll_LargeDataset(t *testing.T) {
+	tr := NewTrie()
+	words := []string{
+		"search", "searching", "searchable", "searchlight", "searched",
+		"server", "service", "serialize", "serial", "series",
+	}
+	for _, w := range words {
+		tr.Insert(w, "")
+	}
+
+	results := tr.Suggest("se", 100)
+	if len(results) != len(words) {
+		t.Errorf("expected %d suggestions, got %d", len(words), len(results))
+	}
+}
+
+func TestCompletionEngine_FuzzyComplete_Limited(t *testing.T) {
+	ce := NewCompletionEngine(analyzer.StandardAnalyzer())
+	for i := 0; i < 100; i++ {
+		ce.AddTerm("test"+string(rune('a'+i%26))+string(rune('a'+i/26)), i)
+	}
+
+	results := ce.FuzzyComplete("test", 5)
+	if len(results) > 5 {
+		t.Errorf("FuzzyComplete should respect maxResults, got %d", len(results))
+	}
+}

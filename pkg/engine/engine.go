@@ -175,8 +175,7 @@ func (e *Engine) Search(queryStr string, maxResults int) (*document.SearchResult
 		allDocIDs[i] = ds.DocID
 	}
 
-	bm25 := e.scorer.(*scorer.BM25)
-	ranked := bm25.RankDocuments(e.idx, allDocIDs, e.config.DefaultField, queryTerms, node.Boost)
+	ranked := e.scorer.RankDocuments(e.idx, allDocIDs, e.config.DefaultField, queryTerms, node.Boost)
 
 	if maxResults <= 0 {
 		maxResults = e.config.MaxResults
@@ -320,15 +319,14 @@ func (e *Engine) MultiFieldSearch(queryStr string, fieldBoosts map[string]float6
 	queryTerms := node.CollectTerms()
 
 	docScoreMap := make(map[uint64]float64)
-	bm25 := e.scorer.(*scorer.BM25)
 
 	for field, boost := range fieldBoosts {
 		executor := query.NewExecutor(e.idx, field)
 		docScores := executor.Execute(node)
 
-		for _, ds := range docScores {
-			score := bm25.ScoreMultiTerm(e.idx, ds.DocID, field, queryTerms, boost)
-			docScoreMap[ds.DocID] += score
+		ranked := e.scorer.RankDocuments(e.idx, docIDsFromScores(docScores), field, queryTerms, boost)
+		for _, rd := range ranked {
+			docScoreMap[rd.DocID] += rd.Score
 		}
 	}
 
@@ -371,4 +369,12 @@ func (e *Engine) MultiFieldSearch(queryStr string, fieldBoosts map[string]float6
 	}
 
 	return results, nil
+}
+
+func docIDsFromScores(scores []query.DocScore) []uint64 {
+	ids := make([]uint64, len(scores))
+	for i, ds := range scores {
+		ids[i] = ds.DocID
+	}
+	return ids
 }
