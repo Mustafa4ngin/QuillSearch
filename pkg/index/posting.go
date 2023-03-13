@@ -32,12 +32,32 @@ func NewPostingList(term string) *PostingList {
 
 // Add inserts a posting for the given document. If a posting for
 // docID already exists, it merges positions and updates term frequency.
+// Optimized: if docID is greater than all existing IDs (monotonic insert),
+// it appends directly in O(1) instead of O(n) splice.
 func (pl *PostingList) Add(docID uint64, positions []uint32) {
-	idx := sort.Search(len(pl.Postings), func(i int) bool {
+	n := len(pl.Postings)
+	if n > 0 && pl.Postings[n-1].DocID == docID {
+		existing := &pl.Postings[n-1]
+		existing.Positions = mergePositions(existing.Positions, positions)
+		existing.TermFreq = uint32(len(existing.Positions))
+		return
+	}
+
+	if n == 0 || docID > pl.Postings[n-1].DocID {
+		pl.Postings = append(pl.Postings, Posting{
+			DocID:     docID,
+			TermFreq:  uint32(len(positions)),
+			Positions: positions,
+		})
+		pl.DocFreq++
+		return
+	}
+
+	idx := sort.Search(n, func(i int) bool {
 		return pl.Postings[i].DocID >= docID
 	})
 
-	if idx < len(pl.Postings) && pl.Postings[idx].DocID == docID {
+	if idx < n && pl.Postings[idx].DocID == docID {
 		existing := &pl.Postings[idx]
 		existing.Positions = mergePositions(existing.Positions, positions)
 		existing.TermFreq = uint32(len(existing.Positions))

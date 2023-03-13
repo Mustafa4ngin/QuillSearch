@@ -1,6 +1,7 @@
 package highlight
 
 import (
+	"sort"
 	"strings"
 	"unicode"
 
@@ -162,13 +163,9 @@ func selectBestFragments(scored []scoredSentence, maxFragments int) []scoredSent
 		indices[i] = indexedScore{i, s.score}
 	}
 
-	for i := 0; i < len(indices)-1; i++ {
-		for j := i + 1; j < len(indices); j++ {
-			if indices[j].score > indices[i].score {
-				indices[i], indices[j] = indices[j], indices[i]
-			}
-		}
-	}
+	sort.Slice(indices, func(i, j int) bool {
+		return indices[i].score > indices[j].score
+	})
 
 	n := maxFragments
 	if n > len(indices) {
@@ -180,13 +177,7 @@ func selectBestFragments(scored []scoredSentence, maxFragments int) []scoredSent
 		selected[i] = indices[i].idx
 	}
 
-	for i := 0; i < len(selected)-1; i++ {
-		for j := i + 1; j < len(selected); j++ {
-			if selected[j] < selected[i] {
-				selected[i], selected[j] = selected[j], selected[i]
-			}
-		}
-	}
+	sort.Ints(selected)
 
 	result := make([]scoredSentence, n)
 	for i, idx := range selected {

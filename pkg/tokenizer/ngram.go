@@ -1,8 +1,21 @@
 package tokenizer
 
 import (
+	"unicode/utf8"
+
 	"github.com/Mustafa4ngin/QuillSearch/pkg/document"
 )
+
+func buildNGramByteOffsets(runes []rune) []int {
+	offsets := make([]int, len(runes)+1)
+	bytePos := 0
+	for i, r := range runes {
+		offsets[i] = bytePos
+		bytePos += utf8.RuneLen(r)
+	}
+	offsets[len(runes)] = bytePos
+	return offsets
+}
 
 // NGramTokenizer produces character n-grams from the input text.
 // MinGram and MaxGram control the range of n-gram sizes generated.
@@ -34,20 +47,18 @@ func (t *NGramTokenizer) Tokenize(text string) []document.Token {
 		}
 	}
 
+	byteOffsets := buildNGramByteOffsets(runes)
+
 	tokens := make([]document.Token, 0, capacity)
 	pos := 0
 
 	for n := t.MinGram; n <= t.MaxGram; n++ {
 		for i := 0; i <= len(runes)-n; i++ {
-			gram := string(runes[i : i+n])
-			byteStart := len(string(runes[:i]))
-			byteEnd := len(string(runes[:i+n]))
-
 			tokens = append(tokens, document.Token{
-				Term:      gram,
+				Term:      string(runes[i : i+n]),
 				Position:  pos,
-				StartByte: byteStart,
-				EndByte:   byteEnd,
+				StartByte: byteOffsets[i],
+				EndByte:   byteOffsets[i+n],
 			})
 			pos++
 		}

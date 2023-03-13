@@ -3,6 +3,7 @@ package tokenizer
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Mustafa4ngin/QuillSearch/pkg/document"
 )
@@ -24,8 +25,10 @@ func NewStandardTokenizer() *StandardTokenizer {
 
 func (t *StandardTokenizer) Tokenize(text string) []document.Token {
 	tokens := make([]document.Token, 0, len(text)/5+1)
-	runes := []rune(text)
 	pos := 0
+
+	runes := []rune(text)
+	byteOffsets := buildByteOffsets(runes, text)
 	i := 0
 
 	for i < len(runes) {
@@ -46,14 +49,11 @@ func (t *StandardTokenizer) Tokenize(text string) []document.Token {
 			term = string([]rune(term)[:t.MaxTokenLen])
 		}
 
-		byteStart := len(string(runes[:start]))
-		byteEnd := len(string(runes[:i]))
-
 		tokens = append(tokens, document.Token{
 			Term:      term,
 			Position:  pos,
-			StartByte: byteStart,
-			EndByte:   byteEnd,
+			StartByte: byteOffsets[start],
+			EndByte:   byteOffsets[i],
 		})
 		pos++
 	}
@@ -63,6 +63,17 @@ func (t *StandardTokenizer) Tokenize(text string) []document.Token {
 
 func isTokenChar(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '\''
+}
+
+func buildByteOffsets(runes []rune, text string) []int {
+	offsets := make([]int, len(runes)+1)
+	bytePos := 0
+	for i, r := range runes {
+		offsets[i] = bytePos
+		bytePos += utf8.RuneLen(r)
+	}
+	offsets[len(runes)] = bytePos
+	return offsets
 }
 
 // WhitespaceTokenizer splits text only on whitespace, preserving punctuation
@@ -105,6 +116,7 @@ func (t *LetterTokenizer) Tokenize(text string) []document.Token {
 	tokens := make([]document.Token, 0, len(text)/5+1)
 	pos := 0
 	runes := []rune(text)
+	byteOffsets := buildByteOffsets(runes, text)
 	i := 0
 
 	for i < len(runes) {
@@ -120,15 +132,11 @@ func (t *LetterTokenizer) Tokenize(text string) []document.Token {
 			i++
 		}
 
-		term := string(runes[start:i])
-		byteStart := len(string(runes[:start]))
-		byteEnd := len(string(runes[:i]))
-
 		tokens = append(tokens, document.Token{
-			Term:      term,
+			Term:      string(runes[start:i]),
 			Position:  pos,
-			StartByte: byteStart,
-			EndByte:   byteEnd,
+			StartByte: byteOffsets[start],
+			EndByte:   byteOffsets[i],
 		})
 		pos++
 	}
