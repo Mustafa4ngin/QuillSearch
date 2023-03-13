@@ -335,6 +335,7 @@ func TestBatchIndexer(t *testing.T) {
 	batch.Add("doc1", map[string]string{"body": "hello"})
 	batch.Add("doc2", map[string]string{"body": "world"})
 	batch.Add("doc3", map[string]string{"body": "test"})
+	batch.Flush()
 
 	if batch.Count() != 3 {
 		t.Errorf("expected 3 indexed, got %d", batch.Count())

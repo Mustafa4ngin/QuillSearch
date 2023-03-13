@@ -61,7 +61,7 @@ func (se *SnippetExtractor) Extract(text string, queryTerms []string) string {
 
 	fragments := selectBestFragments(scored, se.config.MaxFragments)
 
-	hl := NewHighlighter(se.config.PreTag, se.config.PostTag, se.analyzer)
+	hl := se.getHighlighter()
 	var parts []string
 	totalLen := 0
 
@@ -98,13 +98,17 @@ func (se *SnippetExtractor) ExtractMultiple(text string, queryTerms []string) []
 	scored := se.scoreSentences(sentences, termSet)
 	fragments := selectBestFragments(scored, se.config.MaxFragments)
 
-	hl := NewHighlighter(se.config.PreTag, se.config.PostTag, se.analyzer)
+	hl := se.getHighlighter()
 	results := make([]string, 0, len(fragments))
 	for _, frag := range fragments {
 		results = append(results, hl.Highlight(frag.text, queryTerms))
 	}
 
 	return results
+}
+
+func (se *SnippetExtractor) getHighlighter() *Highlighter {
+	return NewHighlighter(se.config.PreTag, se.config.PostTag, se.analyzer)
 }
 
 type scoredSentence struct {

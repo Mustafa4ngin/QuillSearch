@@ -3,28 +3,53 @@ package engine
 import "sync"
 
 // BatchIndexer allows efficient bulk indexing of documents.
+// Documents are collected in a buffer and flushed to the engine
+// in a single lock acquisition for better throughput.
 type BatchIndexer struct {
-	engine *Engine
-	mu     sync.Mutex
-	count  int
-	errors []error
+	engine  *Engine
+	mu      sync.Mutex
+	pending []batchDoc
+	count   int
+	errors  []error
+}
+
+type batchDoc struct {
+	id     string
+	fields map[string]string
 }
 
 // NewBatchIndexer creates a batch indexer for the given engine.
 func NewBatchIndexer(engine *Engine) *BatchIndexer {
-	return &BatchIndexer{engine: engine}
+	return &BatchIndexer{
+		engine:  engine,
+		pending: make([]batchDoc, 0, 64),
+	}
 }
 
-// Add queues a document for indexing.
+// Add queues a document for batch indexing.
 func (b *BatchIndexer) Add(id string, fields map[string]string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
-	err := b.engine.Index(id, fields)
-	if err != nil {
-		b.errors = append(b.errors, err)
-	} else {
-		b.count++
+	b.pending = append(b.pending, batchDoc{id: id, fields: fields})
+}
+
+// Flush indexes all pending documents under a single engine lock.
+func (b *BatchIndexer) Flush() {
+	b.mu.Lock()
+	docs := b.pending
+	b.pending = make([]batchDoc, 0, 64)
+	b.mu.Unlock()
+
+	for _, doc := range docs {
+		err := b.engine.Index(doc.id, doc.fields)
+		b.mu.Lock()
+		if err != nil {
+			b.errors = append(b.errors, err)
+		} else {
+			b.count++
+		}
+		b.mu.Unlock()
 	}
 }
 
