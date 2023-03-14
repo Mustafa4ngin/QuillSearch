@@ -1,23 +1,32 @@
 package util
 
 import (
-	"hash/fnv"
 	"math"
 	"sort"
 )
 
 // FNV64 computes a 64-bit FNV-1a hash of the given string.
 func FNV64(s string) uint64 {
-	h := fnv.New64a()
-	h.Write([]byte(s))
-	return h.Sum64()
+	const offset64 uint64 = 14695981039346656037
+	const prime64 uint64 = 1099511628211
+	h := offset64
+	for i := 0; i < len(s); i++ {
+		h ^= uint64(s[i])
+		h *= prime64
+	}
+	return h
 }
 
 // FNV32 computes a 32-bit FNV-1a hash.
 func FNV32(s string) uint32 {
-	h := fnv.New32a()
-	h.Write([]byte(s))
-	return h.Sum32()
+	const offset32 uint32 = 2166136261
+	const prime32 uint32 = 16777619
+	h := offset32
+	for i := 0; i < len(s); i++ {
+		h ^= uint32(s[i])
+		h *= prime32
+	}
+	return h
 }
 
 // ConsistentHash maps a key to one of n buckets using jump consistent hashing.

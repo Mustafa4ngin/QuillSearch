@@ -45,22 +45,24 @@ func (f *StopWordFilter) Filter(tokens []document.Token) []document.Token {
 	return result
 }
 
+var defaultEnglishStopWords = []string{
+	"a", "an", "and", "are", "as", "at", "be", "but", "by",
+	"for", "if", "in", "into", "is", "it", "no", "not", "of",
+	"on", "or", "such", "that", "the", "their", "then", "there",
+	"these", "they", "this", "to", "was", "will", "with",
+	"he", "she", "we", "you", "me", "him", "her", "us", "them",
+	"my", "your", "his", "its", "our", "do", "did", "does",
+	"had", "has", "have", "been", "being", "am", "were",
+	"can", "could", "would", "should", "may", "might", "shall",
+	"what", "which", "who", "whom", "when", "where", "why", "how",
+	"all", "each", "every", "both", "few", "more", "most", "other",
+	"some", "any", "than", "too", "very", "just", "about",
+	"from", "up", "out", "so", "also",
+}
+
 // EnglishStopWords returns a standard list of English stop words.
 func EnglishStopWords() []string {
-	return []string{
-		"a", "an", "and", "are", "as", "at", "be", "but", "by",
-		"for", "if", "in", "into", "is", "it", "no", "not", "of",
-		"on", "or", "such", "that", "the", "their", "then", "there",
-		"these", "they", "this", "to", "was", "will", "with",
-		"he", "she", "we", "you", "me", "him", "her", "us", "them",
-		"my", "your", "his", "its", "our", "do", "did", "does",
-		"had", "has", "have", "been", "being", "am", "were",
-		"can", "could", "would", "should", "may", "might", "shall",
-		"what", "which", "who", "whom", "when", "where", "why", "how",
-		"all", "each", "every", "both", "few", "more", "most", "other",
-		"some", "any", "than", "too", "very", "just", "about",
-		"from", "up", "out", "so", "also",
-	}
+	return defaultEnglishStopWords
 }
 
 // StemFilter applies stemming to each token.

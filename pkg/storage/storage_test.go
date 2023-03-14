@@ -339,3 +339,40 @@ func TestEngine_ClosedRejectsOps(t *testing.T) {
 		t.Fatal("expected error on closed engine")
 	}
 }
+
+func TestMergeSegments_MultipleTerms(t *testing.T) {
+	dir := tempDir(t)
+
+	path1 := filepath.Join(dir, "seg_a.seg")
+	w1, _ := NewSegmentWriter(path1)
+	pl1 := index.NewPostingList("alpha")
+	pl1.Add(1, []uint32{0})
+	pl2 := index.NewPostingList("beta")
+	pl2.Add(1, []uint32{1})
+	w1.AddTerm("alpha", pl1.Encode(), 1, 1)
+	w1.AddTerm("beta", pl2.Encode(), 1, 1)
+	w1.SetDocCount(1)
+	w1.Finalize()
+
+	path2 := filepath.Join(dir, "seg_b.seg")
+	w2, _ := NewSegmentWriter(path2)
+	pl3 := index.NewPostingList("beta")
+	pl3.Add(2, []uint32{0})
+	pl4 := index.NewPostingList("gamma")
+	pl4.Add(2, []uint32{1})
+	w2.AddTerm("beta", pl3.Encode(), 2, 2)
+	w2.AddTerm("gamma", pl4.Encode(), 2, 2)
+	w2.SetDocCount(1)
+	w2.Finalize()
+
+	_, meta, err := MergeSegments(dir, 200, []string{path1, path2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.TermCount != 3 {
+		t.Errorf("expected 3 terms after merge, got %d", meta.TermCount)
+	}
+	if meta.DocCount != 2 {
+		t.Errorf("expected 2 docs after merge, got %d", meta.DocCount)
+	}
+}

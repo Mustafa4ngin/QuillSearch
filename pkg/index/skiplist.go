@@ -49,7 +49,7 @@ func (sl *SkipList) randomLevel() int {
 // Insert adds a key-value pair to the skip list. If the key already
 // exists, its value is updated.
 func (sl *SkipList) Insert(key uint64, value interface{}) {
-	update := make([]*skipNode, maxLevel)
+	var update [maxLevel]*skipNode
 	current := sl.head
 
 	for i := sl.level - 1; i >= 0; i-- {
@@ -97,7 +97,7 @@ func (sl *SkipList) Search(key uint64) (interface{}, bool) {
 
 // Delete removes the entry for the given key, returning true if found.
 func (sl *SkipList) Delete(key uint64) bool {
-	update := make([]*skipNode, maxLevel)
+	var update [maxLevel]*skipNode
 	current := sl.head
 
 	for i := sl.level - 1; i >= 0; i-- {

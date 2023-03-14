@@ -86,25 +86,28 @@ func (p *LogMergePolicy) ShouldMerge(segments []SegmentMeta) [][]int {
 }
 
 // MergeSegments reads multiple segments, combines their posting lists, and
-// writes a new merged segment. Returns the path to the new segment.
+// writes a new merged segment. Processes terms incrementally using sorted
+// iterators to reduce peak memory usage.
 func MergeSegments(dir string, segID uint64, paths []string) (string, *SegmentMeta, error) {
-	allTerms := make(map[string][]*index.PostingList)
+	readers := make([]*SegmentReader, 0, len(paths))
+	termSet := make(map[string]struct{})
 
 	for _, path := range paths {
 		reader, err := OpenSegmentReader(path)
 		if err != nil {
 			return "", nil, fmt.Errorf("merge read %s: %w", path, err)
 		}
-
+		readers = append(readers, reader)
 		for _, term := range reader.Terms() {
-			data := reader.GetTerm(term)
-			pl, err := index.DecodePostingList(term, data)
-			if err != nil {
-				return "", nil, fmt.Errorf("merge decode %s/%s: %w", path, term, err)
-			}
-			allTerms[term] = append(allTerms[term], pl)
+			termSet[term] = struct{}{}
 		}
 	}
+
+	sortedTerms := make([]string, 0, len(termSet))
+	for t := range termSet {
+		sortedTerms = append(sortedTerms, t)
+	}
+	sort.Strings(sortedTerms)
 
 	outPath := SegmentPath(dir, segID)
 	writer, err := NewSegmentWriter(outPath)
@@ -113,17 +116,28 @@ func MergeSegments(dir string, segID uint64, paths []string) (string, *SegmentMe
 	}
 
 	docSet := make(map[uint64]struct{})
-	sortedTerms := make([]string, 0, len(allTerms))
-	for t := range allTerms {
-		sortedTerms = append(sortedTerms, t)
-	}
-	sort.Strings(sortedTerms)
 
 	for _, term := range sortedTerms {
-		lists := allTerms[term]
-		merged := lists[0]
-		for i := 1; i < len(lists); i++ {
-			merged = merged.Union(lists[i])
+		var merged *index.PostingList
+
+		for _, reader := range readers {
+			data := reader.GetTerm(term)
+			if data == nil {
+				continue
+			}
+			pl, err := index.DecodePostingList(term, data)
+			if err != nil {
+				return "", nil, fmt.Errorf("merge decode %s: %w", term, err)
+			}
+			if merged == nil {
+				merged = pl
+			} else {
+				merged = merged.Union(pl)
+			}
+		}
+
+		if merged == nil {
+			continue
 		}
 
 		for _, p := range merged.Postings {

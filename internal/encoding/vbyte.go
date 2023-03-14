@@ -42,6 +42,13 @@ func (e *VByteEncoder) Bytes() []byte {
 	return out
 }
 
+// BytesCopy returns a copy of the encoded bytes without resetting.
+func (e *VByteEncoder) BytesCopy() []byte {
+	out := make([]byte, len(e.buf))
+	copy(out, e.buf)
+	return out
+}
+
 // Reset clears the encoder buffer.
 func (e *VByteEncoder) Reset() {
 	e.buf = e.buf[:0]
