@@ -21,6 +21,10 @@ const (
 	tokColon
 	tokCaret
 	tokStar
+	tokLBracket
+	tokRBracket
+	tokTO
+	tokTilde
 	tokEOF
 )
 
@@ -106,6 +110,15 @@ func lex(input string) ([]token, error) {
 		case '*':
 			tokens = append(tokens, token{tokStar, "*", pos})
 			i++
+		case '[':
+			tokens = append(tokens, token{tokLBracket, "[", pos})
+			i++
+		case ']':
+			tokens = append(tokens, token{tokRBracket, "]", pos})
+			i++
+		case '~':
+			tokens = append(tokens, token{tokTilde, "~", pos})
+			i++
 		case '"':
 			i++
 			start := i
@@ -131,6 +144,8 @@ func lex(input string) ([]token, error) {
 					tokens = append(tokens, token{tokOR, word, pos})
 				case "NOT":
 					tokens = append(tokens, token{tokNOT, word, pos})
+				case "TO":
+					tokens = append(tokens, token{tokTO, word, pos})
 				default:
 					tokens = append(tokens, token{tokWord, word, pos})
 				}
@@ -266,6 +281,14 @@ func (ps *parseState) parsePrimary() (*Node, error) {
 		ps.next()
 		if ps.peek().typ == tokColon {
 			ps.next()
+			// Check for range syntax: field:[min TO max]
+			if ps.peek().typ == tokLBracket {
+				rangeNode, err := ps.parseRange(t.val)
+				if err != nil {
+					return nil, err
+				}
+				return ps.parsePostfix(rangeNode)
+			}
 			child, err := ps.parsePrimary()
 			if err != nil {
 				return nil, err
@@ -280,6 +303,21 @@ func (ps *parseState) parsePrimary() (*Node, error) {
 			return ps.parsePostfix(node)
 		}
 
+		// Check for fuzzy syntax: term~N
+		if ps.peek().typ == tokTilde {
+			ps.next()
+			maxEdits := 1 // default edit distance
+			if ps.peek().typ == tokWord {
+				editTok := ps.next()
+				n, err := strconv.Atoi(editTok.val)
+				if err == nil {
+					maxEdits = n
+				}
+			}
+			node := NewFuzzyNode(strings.ToLower(t.val), maxEdits, 0)
+			return ps.parsePostfix(node)
+		}
+
 		node := NewTermNode(strings.ToLower(t.val))
 		return ps.parsePostfix(node)
 
@@ -290,6 +328,47 @@ func (ps *parseState) parsePrimary() (*Node, error) {
 	default:
 		return nil, fmt.Errorf("unexpected token %q at position %d", t.val, t.pos)
 	}
+}
+
+// parseRange parses [min TO max] syntax for numeric range queries.
+func (ps *parseState) parseRange(field string) (*Node, error) {
+	// consume '['
+	if _, err := ps.expect(tokLBracket); err != nil {
+		return nil, fmt.Errorf("expected '[' for range query")
+	}
+
+	// consume min value
+	minTok, err := ps.expect(tokWord)
+	if err != nil {
+		return nil, fmt.Errorf("expected minimum value in range query")
+	}
+
+	// consume 'TO'
+	if _, err := ps.expect(tokTO); err != nil {
+		return nil, fmt.Errorf("expected 'TO' in range query")
+	}
+
+	// consume max value
+	maxTok, err := ps.expect(tokWord)
+	if err != nil {
+		return nil, fmt.Errorf("expected maximum value in range query")
+	}
+
+	// consume ']'
+	if _, err := ps.expect(tokRBracket); err != nil {
+		return nil, fmt.Errorf("expected ']' for range query")
+	}
+
+	minVal, err := strconv.ParseFloat(minTok.val, 64)
+	if err != nil {
+		return nil, fmt.Errorf("invalid minimum value %q in range query", minTok.val)
+	}
+	maxVal, err := strconv.ParseFloat(maxTok.val, 64)
+	if err != nil {
+		return nil, fmt.Errorf("invalid maximum value %q in range query", maxTok.val)
+	}
+
+	return NewRangeNode(field, minVal, maxVal, true, true), nil
 }
 
 func (ps *parseState) parsePostfix(node *Node) (*Node, error) {

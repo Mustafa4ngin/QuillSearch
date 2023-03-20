@@ -123,6 +123,10 @@ func estimateCost(node *Node) int {
 			sum += estimateCost(c)
 		}
 		return sum
+	case NodeRange:
+		return 50
+	case NodeFuzzy:
+		return 80
 	case NodeField:
 		if len(node.Children) > 0 {
 			return estimateCost(node.Children[0])

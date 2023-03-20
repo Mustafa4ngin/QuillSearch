@@ -17,6 +17,8 @@ const (
 	NodeField                   // field-scoped query
 	NodeWildcard                // prefix/suffix wildcard
 	NodeMatchAll                // matches all documents
+	NodeRange                   // numeric range query
+	NodeFuzzy                   // fuzzy term match
 )
 
 func (nt NodeType) String() string {
@@ -37,6 +39,10 @@ func (nt NodeType) String() string {
 		return "WILDCARD"
 	case NodeMatchAll:
 		return "MATCH_ALL"
+	case NodeRange:
+		return "RANGE"
+	case NodeFuzzy:
+		return "FUZZY"
 	default:
 		return "UNKNOWN"
 	}
@@ -44,11 +50,17 @@ func (nt NodeType) String() string {
 
 // Node represents a single node in the query AST.
 type Node struct {
-	Type     NodeType
-	Term     string
-	Field    string
-	Children []*Node
-	Boost    float64
+	Type         NodeType
+	Term         string
+	Field        string
+	Children     []*Node
+	Boost        float64
+	Min          float64 // for NodeRange: minimum value (inclusive)
+	Max          float64 // for NodeRange: maximum value (inclusive)
+	MinInclusive bool    // for NodeRange: whether min bound is inclusive
+	MaxInclusive bool    // for NodeRange: whether max bound is inclusive
+	MaxEdits     int     // for NodeFuzzy: maximum edit distance
+	PrefixLength int     // for NodeFuzzy: prefix length that must match exactly
 }
 
 // NewTermNode creates a simple term query node.
@@ -91,6 +103,30 @@ func NewMatchAllNode() *Node {
 	return &Node{Type: NodeMatchAll, Boost: 1.0}
 }
 
+// NewRangeNode creates a numeric range query node.
+func NewRangeNode(field string, min, max float64, minInclusive, maxInclusive bool) *Node {
+	return &Node{
+		Type:         NodeRange,
+		Field:        field,
+		Min:          min,
+		Max:          max,
+		MinInclusive: minInclusive,
+		MaxInclusive: maxInclusive,
+		Boost:        1.0,
+	}
+}
+
+// NewFuzzyNode creates a fuzzy term query node.
+func NewFuzzyNode(term string, maxEdits, prefixLength int) *Node {
+	return &Node{
+		Type:         NodeFuzzy,
+		Term:         term,
+		MaxEdits:     maxEdits,
+		PrefixLength: prefixLength,
+		Boost:        1.0,
+	}
+}
+
 // WithBoost sets the boost factor for this node.
 func (n *Node) WithBoost(boost float64) *Node {
 	n.Boost = boost
@@ -115,6 +151,10 @@ func (n *Node) format(b *strings.Builder, depth int) {
 		b.WriteString(fmt.Sprintf("%sWILDCARD(%q)", indent, n.Term))
 	case NodeMatchAll:
 		b.WriteString(fmt.Sprintf("%sMATCH_ALL", indent))
+	case NodeRange:
+		b.WriteString(fmt.Sprintf("%sRANGE(%s:[%.2f TO %.2f])", indent, n.Field, n.Min, n.Max))
+	case NodeFuzzy:
+		b.WriteString(fmt.Sprintf("%sFUZZY(%q~%d)", indent, n.Term, n.MaxEdits))
 	case NodeField:
 		b.WriteString(fmt.Sprintf("%sFIELD(%s):\n", indent, n.Field))
 		for _, c := range n.Children {
@@ -137,7 +177,7 @@ func (n *Node) format(b *strings.Builder, depth int) {
 // TermCount returns the total number of term/phrase nodes in the tree.
 func (n *Node) TermCount() int {
 	switch n.Type {
-	case NodeTerm, NodePhrase, NodeWildcard:
+	case NodeTerm, NodePhrase, NodeWildcard, NodeFuzzy, NodeRange:
 		return 1
 	default:
 		count := 0

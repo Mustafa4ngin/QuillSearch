@@ -340,6 +340,61 @@ func TestNode_CollectTerms(t *testing.T) {
 	}
 }
 
+func TestParser_RangeQuery(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("price:[10 TO 100]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Type != NodeRange {
+		t.Errorf("expected RANGE node, got %s", node.Type)
+	}
+	if node.Field != "price" {
+		t.Errorf("expected field 'price', got %q", node.Field)
+	}
+	if node.Min != 10 || node.Max != 100 {
+		t.Errorf("expected range [10, 100], got [%f, %f]", node.Min, node.Max)
+	}
+}
+
+func TestParser_RangeQuery_Float(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("score:[1.5 TO 9.9]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Type != NodeRange {
+		t.Errorf("expected RANGE node, got %s", node.Type)
+	}
+	if node.Min != 1.5 || node.Max != 9.9 {
+		t.Errorf("expected range [1.5, 9.9], got [%f, %f]", node.Min, node.Max)
+	}
+}
+
+func TestParser_RangeAndTerm(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("price:[10 TO 50] AND search")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Type != NodeBoolAnd {
+		t.Errorf("expected AND node, got %s", node.Type)
+	}
+}
+
+func TestNewRangeNode(t *testing.T) {
+	n := NewRangeNode("age", 18, 65, true, false)
+	if n.Type != NodeRange {
+		t.Errorf("expected RANGE, got %s", n.Type)
+	}
+	if n.Field != "age" || n.Min != 18 || n.Max != 65 {
+		t.Error("range node fields incorrect")
+	}
+	if !n.MinInclusive || n.MaxInclusive {
+		t.Error("range inclusiveness incorrect")
+	}
+}
+
 func TestNode_TermCount(t *testing.T) {
 	node := NewAndNode(
 		NewTermNode("a"),
