@@ -1,6 +1,7 @@
 package query
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/Mustafa4ngin/QuillSearch/pkg/index"
@@ -76,6 +77,12 @@ func (e *Executor) evaluate(node *Node, field string) *index.PostingList {
 
 	case NodeMatchAll:
 		return e.evaluateMatchAll(field)
+
+	case NodeRange:
+		return e.evaluateRange(node)
+
+	case NodeFuzzy:
+		return e.evaluateFuzzy(node, field)
 
 	default:
 		return nil
@@ -235,6 +242,74 @@ func (e *Executor) evaluateWildcard(node *Node, field string) *index.PostingList
 
 	for _, term := range terms {
 		if strings.HasPrefix(term, prefix) {
+			pl := e.idx.GetPostingList(field, term)
+			if pl == nil {
+				continue
+			}
+			if result == nil {
+				result = pl
+			} else {
+				result = result.Union(pl)
+			}
+		}
+	}
+
+	return result
+}
+
+func (e *Executor) evaluateRange(node *Node) *index.PostingList {
+	field := node.Field
+	terms := e.idx.FieldTerms(field)
+	var result *index.PostingList
+
+	for _, term := range terms {
+		val, err := strconv.ParseFloat(term, 64)
+		if err != nil {
+			continue
+		}
+
+		inRange := true
+		if node.MinInclusive {
+			if val < node.Min {
+				inRange = false
+			}
+		} else {
+			if val <= node.Min {
+				inRange = false
+			}
+		}
+		if node.MaxInclusive {
+			if val > node.Max {
+				inRange = false
+			}
+		} else {
+			if val >= node.Max {
+				inRange = false
+			}
+		}
+
+		if inRange {
+			pl := e.idx.GetPostingList(field, term)
+			if pl == nil {
+				continue
+			}
+			if result == nil {
+				result = pl
+			} else {
+				result = result.Union(pl)
+			}
+		}
+	}
+
+	return result
+}
+
+func (e *Executor) evaluateFuzzy(node *Node, field string) *index.PostingList {
+	terms := e.idx.FieldTerms(field)
+	var result *index.PostingList
+
+	for _, term := range terms {
+		if LevenshteinDistance(node.Term, term) <= node.MaxEdits {
 			pl := e.idx.GetPostingList(field, term)
 			if pl == nil {
 				continue

@@ -382,6 +382,65 @@ func TestParser_RangeAndTerm(t *testing.T) {
 	}
 }
 
+func makeRangeTestIdx() *index.InvertedIndex {
+	fa := analyzer.NewFieldAnalyzers(analyzer.KeywordAnalyzer())
+	idx := index.NewInvertedIndex(fa)
+
+	prices := []struct {
+		id    string
+		price string
+		body  string
+	}{
+		{"p1", "10", "cheap widget"},
+		{"p2", "25", "medium widget"},
+		{"p3", "50", "premium widget"},
+		{"p4", "100", "luxury widget"},
+		{"p5", "200", "ultra widget"},
+	}
+
+	for _, p := range prices {
+		doc := document.NewDocument(p.id)
+		doc.AddField(document.NewTextField("price", p.price))
+		doc.AddField(document.NewTextField("body", p.body))
+		idx.IndexDocument(doc)
+	}
+	return idx
+}
+
+func TestExecutor_Range(t *testing.T) {
+	idx := makeRangeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	node := NewRangeNode("price", 10, 50, true, true)
+	results := exec.Execute(node)
+	if len(results) != 3 {
+		t.Fatalf("expected 3 results for price:[10 TO 50], got %d", len(results))
+	}
+}
+
+func TestExecutor_Range_Exclusive(t *testing.T) {
+	idx := makeRangeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	node := NewRangeNode("price", 10, 50, false, false)
+	results := exec.Execute(node)
+	// Only 25 matches (exclusive of both 10 and 50)
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result for price:(10 TO 50), got %d", len(results))
+	}
+}
+
+func TestExecutor_Range_NoResults(t *testing.T) {
+	idx := makeRangeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	node := NewRangeNode("price", 500, 1000, true, true)
+	results := exec.Execute(node)
+	if len(results) != 0 {
+		t.Fatalf("expected 0 results for price:[500 TO 1000], got %d", len(results))
+	}
+}
+
 func TestNewRangeNode(t *testing.T) {
 	n := NewRangeNode("age", 18, 65, true, false)
 	if n.Type != NodeRange {
