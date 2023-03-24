@@ -441,6 +441,98 @@ func TestExecutor_Range_NoResults(t *testing.T) {
 	}
 }
 
+func TestParser_FuzzyDefault(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("serch~1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Type != NodeFuzzy {
+		t.Errorf("expected FUZZY node, got %s", node.Type)
+	}
+	if node.Term != "serch" {
+		t.Errorf("expected term 'serch', got %q", node.Term)
+	}
+	if node.MaxEdits != 1 {
+		t.Errorf("expected MaxEdits 1, got %d", node.MaxEdits)
+	}
+}
+
+func TestParser_FuzzyWithDistance(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("helo~2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Type != NodeFuzzy {
+		t.Errorf("expected FUZZY node, got %s", node.Type)
+	}
+	if node.MaxEdits != 2 {
+		t.Errorf("expected MaxEdits 2, got %d", node.MaxEdits)
+	}
+}
+
+func TestParser_FuzzyWithNoDistance(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("serch~ AND other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Should parse as AND with fuzzy (default edit 1) and term
+	if node.Type != NodeBoolAnd {
+		t.Errorf("expected AND node, got %s", node.Type)
+	}
+}
+
+func TestParser_FuzzyWithBoost(t *testing.T) {
+	p := NewParser("body")
+	node, err := p.Parse("serch~1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if node.Type != NodeFuzzy {
+		t.Errorf("expected FUZZY, got %s", node.Type)
+	}
+	if node.Boost != 1.0 {
+		t.Errorf("expected default boost 1.0, got %f", node.Boost)
+	}
+}
+
+func TestNewFuzzyNode(t *testing.T) {
+	n := NewFuzzyNode("test", 2, 3)
+	if n.Type != NodeFuzzy {
+		t.Errorf("expected FUZZY, got %s", n.Type)
+	}
+	if n.Term != "test" || n.MaxEdits != 2 || n.PrefixLength != 3 {
+		t.Error("fuzzy node fields incorrect")
+	}
+}
+
+func TestLevenshteinDistance(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"", "", 0},
+		{"a", "", 1},
+		{"", "b", 1},
+		{"kitten", "sitting", 3},
+		{"saturday", "sunday", 3},
+		{"search", "search", 0},
+		{"search", "serch", 1},
+		{"abc", "abc", 0},
+		{"abc", "abd", 1},
+		{"abc", "abcd", 1},
+	}
+
+	for _, tt := range tests {
+		got := LevenshteinDistance(tt.a, tt.b)
+		if got != tt.want {
+			t.Errorf("LevenshteinDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
 func TestNewRangeNode(t *testing.T) {
 	n := NewRangeNode("age", 18, 65, true, false)
 	if n.Type != NodeRange {
