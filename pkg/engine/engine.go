@@ -148,6 +148,63 @@ func (e *Engine) Delete(id string) bool {
 	return ok
 }
 
+// Update performs a partial update on an existing document by merging
+// new field values into the existing document. Fields not specified in
+// the update are preserved from the original document.
+func (e *Engine) Update(id string, fields map[string]string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.closed {
+		return errClosed
+	}
+
+	// Look up existing document's internal ID
+	internalID, ok := e.idx.ResolveDocID(id)
+	if !ok {
+		return &engineError{msg: "document not found: " + id}
+	}
+
+	// Get existing stored fields
+	existing := e.idx.GetStoredFields(internalID)
+	if existing == nil {
+		existing = make(map[string]string)
+	}
+
+	// Merge: new fields overwrite, existing fields are preserved
+	merged := make(map[string]string, len(existing)+len(fields))
+	for k, v := range existing {
+		merged[k] = v
+	}
+	for k, v := range fields {
+		merged[k] = v
+	}
+
+	// Re-index the document with merged fields
+	var doc *document.Document
+	if e.schema != nil {
+		var errs []error
+		doc, errs = e.schema.PrepareDocument(id, merged)
+		if len(errs) > 0 {
+			return errs[0]
+		}
+	} else {
+		doc = document.NewDocument(id)
+		for k, v := range merged {
+			doc.AddField(document.NewTextField(k, v))
+		}
+	}
+
+	// IndexDocument handles re-indexing (removes old, adds new)
+	e.idx.IndexDocument(doc)
+
+	for _, f := range doc.IndexableFields() {
+		e.completer.AddText(f.Value)
+	}
+
+	return nil
+}
+
 // Search executes a query string and returns results with scoring.
 func (e *Engine) Search(queryStr string, maxResults int) (*document.SearchResults, error) {
 	e.mu.RLock()

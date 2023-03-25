@@ -405,6 +405,87 @@ func TestEngine_IndexDocument(t *testing.T) {
 	}
 }
 
+func TestEngine_Update(t *testing.T) {
+	e := newTestEngine()
+	defer e.Close()
+
+	// Index a document
+	err := e.Index("doc1", map[string]string{"body": "hello world", "title": "greeting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Update only the body field
+	err = e.Update("doc1", map[string]string{"body": "hello universe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Doc count should remain 1 (updated, not added)
+	if e.DocCount() != 1 {
+		t.Errorf("expected 1 doc after update, got %d", e.DocCount())
+	}
+
+	// Search for the new content
+	results, err := e.Search("universe", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results.Hits) != 1 {
+		t.Fatalf("expected 1 result for 'universe', got %d", len(results.Hits))
+	}
+
+	// Verify the title field was preserved
+	if results.Hits[0].Fields["title"] != "greeting" {
+		t.Errorf("expected title 'greeting' preserved, got %q", results.Hits[0].Fields["title"])
+	}
+}
+
+func TestEngine_Update_NonExistent(t *testing.T) {
+	e := newTestEngine()
+	defer e.Close()
+
+	err := e.Update("nonexistent", map[string]string{"body": "test"})
+	if err == nil {
+		t.Error("expected error for updating non-existent document")
+	}
+}
+
+func TestEngine_Update_AddNewField(t *testing.T) {
+	e := newTestEngine()
+	defer e.Close()
+
+	e.Index("doc1", map[string]string{"body": "original content"})
+
+	// Add a new field via update
+	err := e.Update("doc1", map[string]string{"category": "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	results, err := e.Search("original", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results.Hits) != 1 {
+		t.Fatalf("expected 1 result, got %d", len(results.Hits))
+	}
+	if results.Hits[0].Fields["category"] != "test" {
+		t.Errorf("expected category 'test', got %q", results.Hits[0].Fields["category"])
+	}
+}
+
+func TestEngine_Update_Closed(t *testing.T) {
+	e := newTestEngine()
+	e.Index("doc1", map[string]string{"body": "test"})
+	e.Close()
+
+	err := e.Update("doc1", map[string]string{"body": "new"})
+	if err == nil {
+		t.Error("expected error on closed engine")
+	}
+}
+
 func TestEngine_TFIDFScorer(t *testing.T) {
 	e := New(DefaultConfig().WithScorer("tfidf"))
 	defer e.Close()
