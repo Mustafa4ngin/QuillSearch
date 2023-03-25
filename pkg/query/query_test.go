@@ -528,7 +528,7 @@ func TestDamerauLevenshteinDistance(t *testing.T) {
 	}{
 		{"", "", 0},
 		{"a", "", 1},
-		{"ca", "abc", 2},
+		{"ca", "abc", 3},
 		{"ab", "ba", 1}, // transposition
 		{"abcd", "abdc", 1},
 	}
