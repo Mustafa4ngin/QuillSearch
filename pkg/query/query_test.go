@@ -498,6 +498,74 @@ func TestParser_FuzzyWithBoost(t *testing.T) {
 	}
 }
 
+func TestExecutor_Fuzzy(t *testing.T) {
+	idx := makeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	// "serch" with edit distance 1 should match "search"
+	node := NewFuzzyNode("serch", 1, 0)
+	results := exec.Execute(node)
+	if len(results) < 1 {
+		t.Fatalf("expected at least 1 fuzzy result for 'serch~1', got %d", len(results))
+	}
+}
+
+func TestExecutor_Fuzzy_NoMatch(t *testing.T) {
+	idx := makeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	node := NewFuzzyNode("xyzabc", 1, 0)
+	results := exec.Execute(node)
+	if len(results) != 0 {
+		t.Fatalf("expected 0 results for 'xyzabc~1', got %d", len(results))
+	}
+}
+
+func TestDamerauLevenshteinDistance(t *testing.T) {
+	tests := []struct {
+		a, b string
+		want int
+	}{
+		{"", "", 0},
+		{"a", "", 1},
+		{"ca", "abc", 2},
+		{"ab", "ba", 1}, // transposition
+		{"abcd", "abdc", 1},
+	}
+	for _, tt := range tests {
+		got := DamerauLevenshteinDistance(tt.a, tt.b)
+		if got != tt.want {
+			t.Errorf("DamerauLevenshteinDistance(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestFuzzyMatch(t *testing.T) {
+	if !FuzzyMatch("search", "serch", 1, 0) {
+		t.Error("expected match for search/serch with edits=1")
+	}
+	if FuzzyMatch("search", "xyz", 1, 0) {
+		t.Error("expected no match for search/xyz with edits=1")
+	}
+}
+
+func TestFuzzyMatch_WithPrefix(t *testing.T) {
+	if !FuzzyMatch("search", "searc", 1, 3) {
+		t.Error("expected match with prefix=3")
+	}
+	if FuzzyMatch("search", "xearch", 1, 3) {
+		t.Error("expected no match when prefix doesn't match")
+	}
+}
+
+func TestFuzzyTerms(t *testing.T) {
+	candidates := []string{"search", "sear", "reach", "beach", "serch"}
+	matches := FuzzyTerms("search", candidates, 1, 0)
+	if len(matches) < 2 {
+		t.Errorf("expected at least 2 fuzzy matches, got %d: %v", len(matches), matches)
+	}
+}
+
 func TestNewFuzzyNode(t *testing.T) {
 	n := NewFuzzyNode("test", 2, 3)
 	if n.Type != NodeFuzzy {
