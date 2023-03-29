@@ -34,10 +34,18 @@ func Soundex(s string) string {
 
 	for i := 1; i < len(cleaned) && len(result) < 4; i++ {
 		code := soundexCode(cleaned[i])
-		if code != '0' && code != prevCode {
-			result = append(result, code)
+		if code == '0' {
+			// H and W don't reset prevCode — adjacent consonants
+			// separated by H or W with same code are treated as one.
+			if cleaned[i] != 'H' && cleaned[i] != 'W' {
+				prevCode = '0'
+			}
+			continue
 		}
-		prevCode = code
+		if code != prevCode {
+			result = append(result, code)
+			prevCode = code
+		}
 	}
 
 	// Pad with zeros to length 4
