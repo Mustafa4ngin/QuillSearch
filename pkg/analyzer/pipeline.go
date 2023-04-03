@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -150,6 +151,77 @@ func (b *AnalyzerBuilder) WithLengthFilter(min, max int) *AnalyzerBuilder {
 // Done builds and returns the configured Analyzer.
 func (b *AnalyzerBuilder) Done() *Analyzer {
 	return New(b.tok, b.filters...)
+}
+
+// BuildFromJSON constructs an Analyzer from a JSON configuration string.
+// Supported JSON format:
+//
+//	{
+//	  "tokenizer": "standard",
+//	  "filters": ["lowercase", "stopwords", "stemming"]
+//	}
+//
+// Supported tokenizers: "standard", "whitespace", "letter", "keyword"
+// Supported filters: "lowercase", "stopwords", "stemming", "trim",
+// "unique", "ascii_folding", "htmlstrip"
+func BuildFromJSON(jsonData []byte) (*Analyzer, error) {
+	var config analyzerConfig
+	if err := json.Unmarshal(jsonData, &config); err != nil {
+		return nil, fmt.Errorf("invalid analyzer JSON: %w", err)
+	}
+
+	builder := Build()
+
+	// Set tokenizer
+	switch config.Tokenizer {
+	case "standard", "":
+		builder.WithTokenizer(tokenizer.NewStandardTokenizer())
+	case "whitespace":
+		builder.WithTokenizer(tokenizer.NewWhitespaceTokenizer())
+	case "letter":
+		builder.WithTokenizer(tokenizer.NewLetterTokenizer())
+	case "keyword":
+		builder.WithTokenizer(&singleTokenizer{})
+	default:
+		return nil, fmt.Errorf("unknown tokenizer: %q", config.Tokenizer)
+	}
+
+	// Add filters in order
+	for _, filterName := range config.Filters {
+		f, err := resolveFilter(filterName)
+		if err != nil {
+			return nil, err
+		}
+		builder.AddFilter(f)
+	}
+
+	return builder.Done(), nil
+}
+
+type analyzerConfig struct {
+	Tokenizer string   `json:"tokenizer"`
+	Filters   []string `json:"filters"`
+}
+
+func resolveFilter(name string) (TokenFilter, error) {
+	switch name {
+	case "lowercase":
+		return NewLowercaseFilter(), nil
+	case "stopwords":
+		return NewStopWordFilter(EnglishStopWords()), nil
+	case "stemming":
+		return NewStemFilter(), nil
+	case "trim":
+		return NewTrimFilter(), nil
+	case "unique":
+		return NewUniqueFilter(), nil
+	case "ascii_folding":
+		return NewASCIIFoldingFilter(), nil
+	case "htmlstrip":
+		return NewHTMLStripFilter(), nil
+	default:
+		return nil, fmt.Errorf("unknown filter: %q", name)
+	}
 }
 
 // FieldAnalyzers maps field names to their analyzer instances.

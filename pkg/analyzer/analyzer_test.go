@@ -249,6 +249,117 @@ func TestNGramAnalyzer_Integration(t *testing.T) {
 	}
 }
 
+func TestBuildFromJSON_Standard(t *testing.T) {
+	jsonData := []byte(`{"tokenizer":"standard","filters":["lowercase","stopwords"]}`)
+	a, err := BuildFromJSON(jsonData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := a.AnalyzeToTerms("The Quick Brown Fox")
+	for _, term := range terms {
+		if term == "the" {
+			t.Error("stop word 'the' should be removed")
+		}
+	}
+	// "quick" should be lowercase
+	found := false
+	for _, term := range terms {
+		if term == "quick" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected 'quick' in terms")
+	}
+}
+
+func TestBuildFromJSON_Whitespace(t *testing.T) {
+	jsonData := []byte(`{"tokenizer":"whitespace","filters":["lowercase"]}`)
+	a, err := BuildFromJSON(jsonData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := a.AnalyzeToTerms("Hello, World!")
+	if len(terms) != 2 {
+		t.Errorf("expected 2 terms, got %d: %v", len(terms), terms)
+	}
+}
+
+func TestBuildFromJSON_WithStemming(t *testing.T) {
+	jsonData := []byte(`{"tokenizer":"standard","filters":["lowercase","stemming"]}`)
+	a, err := BuildFromJSON(jsonData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := a.AnalyzeToTerms("running cats")
+	if terms[0] != "run" {
+		t.Errorf("expected 'run', got %q", terms[0])
+	}
+}
+
+func TestBuildFromJSON_NoFilters(t *testing.T) {
+	jsonData := []byte(`{"tokenizer":"letter"}`)
+	a, err := BuildFromJSON(jsonData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := a.AnalyzeToTerms("Hello123World")
+	if len(terms) != 2 {
+		t.Errorf("expected 2 terms, got %d", len(terms))
+	}
+}
+
+func TestBuildFromJSON_InvalidJSON(t *testing.T) {
+	_, err := BuildFromJSON([]byte(`{invalid`))
+	if err == nil {
+		t.Error("expected error for invalid JSON")
+	}
+}
+
+func TestBuildFromJSON_UnknownTokenizer(t *testing.T) {
+	_, err := BuildFromJSON([]byte(`{"tokenizer":"unknown"}`))
+	if err == nil {
+		t.Error("expected error for unknown tokenizer")
+	}
+}
+
+func TestBuildFromJSON_UnknownFilter(t *testing.T) {
+	_, err := BuildFromJSON([]byte(`{"tokenizer":"standard","filters":["unknown"]}`))
+	if err == nil {
+		t.Error("expected error for unknown filter")
+	}
+}
+
+func TestBuildFromJSON_Keyword(t *testing.T) {
+	jsonData := []byte(`{"tokenizer":"keyword","filters":["lowercase"]}`)
+	a, err := BuildFromJSON(jsonData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := a.AnalyzeToTerms("Hello World")
+	if len(terms) != 1 || terms[0] != "hello world" {
+		t.Errorf("expected single lowercase token, got %v", terms)
+	}
+}
+
+func TestBuildFromJSON_HTMLStrip(t *testing.T) {
+	jsonData := []byte(`{"tokenizer":"standard","filters":["htmlstrip","lowercase"]}`)
+	a, err := BuildFromJSON(jsonData)
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := a.AnalyzeToTerms("<b>Hello</b> World")
+	found := false
+	for _, term := range terms {
+		if term == "hello" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("expected 'hello' after HTML strip")
+	}
+}
+
 func toLower(s string) string {
 	b := make([]byte, len(s))
 	for i := range s {
