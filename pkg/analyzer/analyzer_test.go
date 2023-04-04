@@ -249,6 +249,93 @@ func TestNGramAnalyzer_Integration(t *testing.T) {
 	}
 }
 
+func TestAnalyzeMulti_Basic(t *testing.T) {
+	a := StandardAnalyzer()
+	tokens := a.AnalyzeMulti([]string{"hello world", "foo bar"}, 100)
+
+	if len(tokens) != 4 {
+		t.Fatalf("expected 4 tokens, got %d", len(tokens))
+	}
+
+	// First value tokens at positions 0 and 1
+	if tokens[0].Position != 0 {
+		t.Errorf("expected position 0, got %d", tokens[0].Position)
+	}
+	if tokens[1].Position != 1 {
+		t.Errorf("expected position 1, got %d", tokens[1].Position)
+	}
+
+	// Second value should start at position 2 + gap (100) = 102
+	if tokens[2].Position < 100 {
+		t.Errorf("expected position >= 100 for second value, got %d", tokens[2].Position)
+	}
+}
+
+func TestAnalyzeMulti_Empty(t *testing.T) {
+	a := StandardAnalyzer()
+	tokens := a.AnalyzeMulti(nil, 100)
+	if len(tokens) != 0 {
+		t.Errorf("expected 0 tokens, got %d", len(tokens))
+	}
+}
+
+func TestAnalyzeMulti_SingleValue(t *testing.T) {
+	a := StandardAnalyzer()
+	tokens := a.AnalyzeMulti([]string{"hello world"}, 100)
+	if len(tokens) != 2 {
+		t.Errorf("expected 2 tokens, got %d", len(tokens))
+	}
+}
+
+func TestAnalyzeMulti_ZeroGap(t *testing.T) {
+	a := StandardAnalyzer()
+	tokens := a.AnalyzeMulti([]string{"hello", "world"}, 0)
+
+	if len(tokens) != 2 {
+		t.Fatalf("expected 2 tokens, got %d", len(tokens))
+	}
+	// With zero gap, positions should be contiguous
+	if tokens[1].Position < tokens[0].Position {
+		t.Errorf("expected increasing positions, got %d then %d", tokens[0].Position, tokens[1].Position)
+	}
+}
+
+func TestAnalyzeMulti_PreventsCrossPhraseMatch(t *testing.T) {
+	a := StandardAnalyzer()
+	// With a large gap, "world foo" should not match as a phrase
+	tokens := a.AnalyzeMulti([]string{"hello world", "foo bar"}, DefaultPositionGap)
+
+	// Find positions of "world" and "foo"
+	var worldPos, fooPos int
+	for _, tok := range tokens {
+		if tok.Term == "world" {
+			worldPos = tok.Position
+		}
+		if tok.Term == "foo" {
+			fooPos = tok.Position
+		}
+	}
+
+	gap := fooPos - worldPos
+	if gap < 100 {
+		t.Errorf("expected position gap >= 100, got %d", gap)
+	}
+}
+
+func TestAnalyzeMultiToTerms(t *testing.T) {
+	a := StandardAnalyzer()
+	terms := a.AnalyzeMultiToTerms([]string{"hello world", "test"}, 0)
+	if len(terms) != 3 {
+		t.Errorf("expected 3 terms, got %d", len(terms))
+	}
+}
+
+func TestDefaultPositionGap(t *testing.T) {
+	if DefaultPositionGap != 100 {
+		t.Errorf("expected default gap 100, got %d", DefaultPositionGap)
+	}
+}
+
 func TestBuildFromJSON_Standard(t *testing.T) {
 	jsonData := []byte(`{"tokenizer":"standard","filters":["lowercase","stopwords"]}`)
 	a, err := BuildFromJSON(jsonData)

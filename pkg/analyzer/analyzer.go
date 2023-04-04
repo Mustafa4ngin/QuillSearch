@@ -81,6 +81,57 @@ func WhitespaceAnalyzer() *Analyzer {
 	return New(tokenizer.NewWhitespaceTokenizer())
 }
 
+// AnalyzeMulti analyzes multiple values for a single field, inserting
+// a configurable position gap between values. This is useful for
+// multi-value fields like tags where each value should be treated as
+// separate content to prevent phrase queries from spanning across values.
+func (a *Analyzer) AnalyzeMulti(values []string, positionGap int) []document.Token {
+	if len(values) == 0 {
+		return nil
+	}
+	if positionGap < 0 {
+		positionGap = 0
+	}
+
+	var allTokens []document.Token
+	currentPos := 0
+
+	for i, value := range values {
+		if i > 0 {
+			currentPos += positionGap
+		}
+
+		tokens := a.Analyze(value)
+		for _, tok := range tokens {
+			tok.Position += currentPos
+			allTokens = append(allTokens, tok)
+		}
+
+		// Advance current position past the last token
+		if len(tokens) > 0 {
+			lastPos := tokens[len(tokens)-1].Position - tokens[0].Position
+			currentPos += lastPos + 1
+		}
+	}
+
+	return allTokens
+}
+
+// AnalyzeMultiToTerms is a convenience method that returns just term strings
+// from multi-value analysis.
+func (a *Analyzer) AnalyzeMultiToTerms(values []string, positionGap int) []string {
+	tokens := a.AnalyzeMulti(values, positionGap)
+	terms := make([]string, len(tokens))
+	for i, t := range tokens {
+		terms[i] = t.Term
+	}
+	return terms
+}
+
+// DefaultPositionGap is the default gap inserted between multi-value
+// field tokens to prevent cross-value phrase matching.
+const DefaultPositionGap = 100
+
 // singleTokenizer treats the entire input as one token.
 type singleTokenizer struct{}
 
