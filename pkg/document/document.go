@@ -187,6 +187,54 @@ type SearchResults struct {
 	QueryMS  int64
 }
 
+// Deduplicate removes duplicate documents from search results based on
+// a specific field value. When duplicates are found, the one with the
+// highest score is kept.
+func (sr *SearchResults) Deduplicate(field string) *SearchResults {
+	seen := make(map[string]int) // field value -> index in result
+	var deduplicated []SearchResult
+
+	for _, hit := range sr.Hits {
+		key := hit.Fields[field]
+		if existingIdx, ok := seen[key]; ok {
+			// Keep the one with higher score
+			if hit.Score > deduplicated[existingIdx].Score {
+				deduplicated[existingIdx] = hit
+			}
+		} else {
+			seen[key] = len(deduplicated)
+			deduplicated = append(deduplicated, hit)
+		}
+	}
+
+	return &SearchResults{
+		Hits:     deduplicated,
+		Total:    len(deduplicated),
+		MaxScore: sr.MaxScore,
+		QueryMS:  sr.QueryMS,
+	}
+}
+
+// DeduplicateByDocID removes duplicate documents based on DocID.
+func (sr *SearchResults) DeduplicateByDocID() *SearchResults {
+	seen := make(map[string]bool)
+	var deduplicated []SearchResult
+
+	for _, hit := range sr.Hits {
+		if !seen[hit.DocID] {
+			seen[hit.DocID] = true
+			deduplicated = append(deduplicated, hit)
+		}
+	}
+
+	return &SearchResults{
+		Hits:     deduplicated,
+		Total:    len(deduplicated),
+		MaxScore: sr.MaxScore,
+		QueryMS:  sr.QueryMS,
+	}
+}
+
 // TermFrequency returns the number of times a term appears in a token list.
 func TermFrequency(tokens []Token, term string) int {
 	count := 0
