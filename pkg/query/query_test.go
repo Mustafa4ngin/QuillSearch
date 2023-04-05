@@ -283,6 +283,102 @@ func TestExecutor_Wildcard(t *testing.T) {
 	}
 }
 
+func TestExecutor_TermBoost(t *testing.T) {
+	idx := makeTestIdx()
+	exec := NewExecutor(idx, "body")
+	p := NewParser("body")
+
+	// "quick^3.0" should boost quick's score
+	node, err := p.Parse("quick^3.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := exec.Execute(node)
+	if len(results) == 0 {
+		t.Fatal("expected results")
+	}
+
+	// Compare with unboosted
+	nodeUnboosted, _ := p.Parse("quick")
+	unboosted := exec.Execute(nodeUnboosted)
+
+	if len(results) != len(unboosted) {
+		t.Fatal("boost should not change result count")
+	}
+
+	// Boosted score should be higher
+	if results[0].Score <= unboosted[0].Score {
+		t.Errorf("boosted score %f should be > unboosted %f", results[0].Score, unboosted[0].Score)
+	}
+}
+
+func TestExecuteWeighted_OR(t *testing.T) {
+	idx := makeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	// Build: fox^2.0 OR cat^1.0
+	foxNode := NewTermNode("fox")
+	foxNode.Boost = 2.0
+	catNode := NewTermNode("cat")
+	catNode.Boost = 1.0
+	orNode := NewOrNode(foxNode, catNode)
+
+	results := exec.ExecuteWeighted(orNode)
+	if len(results) != 2 {
+		t.Fatalf("expected 2 results, got %d", len(results))
+	}
+
+	// Find fox result - should have higher boost effect
+	var foxScore, catScore float64
+	for _, r := range results {
+		// doc 0 = fox doc, doc 1 = cat doc
+		if r.DocID == 0 {
+			foxScore = r.Score
+		} else if r.DocID == 1 {
+			catScore = r.Score
+		}
+	}
+	if foxScore <= catScore {
+		t.Errorf("fox (boost=2) score %f should be > cat (boost=1) score %f", foxScore, catScore)
+	}
+}
+
+func TestExecuteWeighted_AND(t *testing.T) {
+	idx := makeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	// quick^2.0 AND fox^1.0
+	quickNode := NewTermNode("quick")
+	quickNode.Boost = 2.0
+	foxNode := NewTermNode("fox")
+	foxNode.Boost = 1.0
+
+	andNode := NewAndNode(quickNode, foxNode)
+	results := exec.ExecuteWeighted(andNode)
+
+	if len(results) != 1 {
+		t.Fatalf("expected 1 result for quick AND fox, got %d", len(results))
+	}
+	// Score should combine both boosted scores
+	if results[0].Score <= 0 {
+		t.Error("expected positive combined score")
+	}
+}
+
+func TestExecuteWeighted_FieldScoped(t *testing.T) {
+	idx := makeTestIdx()
+	exec := NewExecutor(idx, "body")
+
+	termNode := NewTermNode("quick")
+	termNode.Boost = 3.0
+	fieldNode := NewFieldNode("body", termNode)
+
+	results := exec.ExecuteWeighted(fieldNode)
+	if len(results) < 1 {
+		t.Fatal("expected results")
+	}
+}
+
 func TestOptimizer_FlattenNestedAND(t *testing.T) {
 	node := NewAndNode(
 		NewAndNode(NewTermNode("a"), NewTermNode("b")),

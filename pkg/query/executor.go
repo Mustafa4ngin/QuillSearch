@@ -27,15 +27,103 @@ type DocScore struct {
 
 // Execute evaluates the query and returns matching document scores.
 func (e *Executor) Execute(node *Node) []DocScore {
-	pl := e.evaluate(node, e.defaultField)
+	return e.executeWithBoost(node, e.defaultField, 1.0)
+}
+
+func (e *Executor) executeWithBoost(node *Node, field string, parentBoost float64) []DocScore {
+	effectiveBoost := node.Boost * parentBoost
+	pl := e.evaluate(node, field)
 	if pl == nil {
 		return nil
 	}
 
 	results := make([]DocScore, len(pl.Postings))
 	for i, p := range pl.Postings {
-		score := float64(p.TermFreq) * node.Boost
+		score := float64(p.TermFreq) * effectiveBoost
 		results[i] = DocScore{DocID: p.DocID, Score: score}
+	}
+	return results
+}
+
+// ExecuteWeighted evaluates the query applying per-node boost weights.
+// This is the preferred method when queries contain term-level boosts.
+func (e *Executor) ExecuteWeighted(node *Node) []DocScore {
+	return e.collectWeightedScores(node, e.defaultField, 1.0)
+}
+
+func (e *Executor) collectWeightedScores(node *Node, field string, parentBoost float64) []DocScore {
+	effectiveBoost := node.Boost * parentBoost
+
+	switch node.Type {
+	case NodeBoolOr:
+		// OR: union of children scores, summing duplicates
+		scoreMap := make(map[uint64]float64)
+		for _, child := range node.Children {
+			childResults := e.collectWeightedScores(child, field, effectiveBoost)
+			for _, ds := range childResults {
+				scoreMap[ds.DocID] += ds.Score
+			}
+		}
+		return mapToDocScores(scoreMap)
+
+	case NodeBoolAnd:
+		// AND: intersect children, sum scores
+		if len(node.Children) == 0 {
+			return nil
+		}
+		childResults := make([][]DocScore, len(node.Children))
+		for i, child := range node.Children {
+			childResults[i] = e.collectWeightedScores(child, field, effectiveBoost)
+			if len(childResults[i]) == 0 {
+				return nil
+			}
+		}
+		// Intersect by docID, summing scores
+		docIDs := docScoreSet(childResults[0])
+		for i := 1; i < len(childResults); i++ {
+			other := docScoreSet(childResults[i])
+			for id := range docIDs {
+				if _, ok := other[id]; !ok {
+					delete(docIDs, id)
+				} else {
+					docIDs[id] += other[id]
+				}
+			}
+		}
+		return mapToDocScores(docIDs)
+
+	case NodeField:
+		if len(node.Children) > 0 {
+			return e.collectWeightedScores(node.Children[0], node.Field, effectiveBoost)
+		}
+		return nil
+
+	default:
+		pl := e.evaluate(node, field)
+		if pl == nil {
+			return nil
+		}
+		results := make([]DocScore, len(pl.Postings))
+		for i, p := range pl.Postings {
+			score := float64(p.TermFreq) * effectiveBoost
+			results[i] = DocScore{DocID: p.DocID, Score: score}
+		}
+		return results
+	}
+}
+
+func docScoreSet(docs []DocScore) map[uint64]float64 {
+	m := make(map[uint64]float64, len(docs))
+	for _, ds := range docs {
+		m[ds.DocID] = ds.Score
+	}
+	return m
+}
+
+func mapToDocScores(m map[uint64]float64) []DocScore {
+	results := make([]DocScore, 0, len(m))
+	for id, score := range m {
+		results = append(results, DocScore{DocID: id, Score: score})
 	}
 	return results
 }
