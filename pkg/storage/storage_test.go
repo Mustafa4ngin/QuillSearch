@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -337,6 +338,127 @@ func TestEngine_ClosedRejectsOps(t *testing.T) {
 	_, err := eng.FlushSegment(map[string][]byte{"test": {1}}, 1)
 	if err == nil {
 		t.Fatal("expected error on closed engine")
+	}
+}
+
+func TestWAL_Size(t *testing.T) {
+	dir := tempDir(t)
+	wal, err := OpenWAL(filepath.Join(dir, "test.wal"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer wal.Close()
+
+	wal.Append(WALEntry{Type: WALEntryIndex, DocID: "d1", Payload: []byte("hello world")})
+	wal.Sync()
+
+	size, err := wal.Size()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if size <= 0 {
+		t.Error("expected positive WAL size after append")
+	}
+}
+
+func TestWALRotator_Basic(t *testing.T) {
+	dir := tempDir(t)
+	config := WALRotatorConfig{Dir: dir, MaxSize: 512}
+	rotator, err := NewWALRotator(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rotator.Close()
+
+	// Write enough to trigger rotation
+	for i := 0; i < 50; i++ {
+		_, err := rotator.Append(WALEntry{
+			Type:    WALEntryIndex,
+			DocID:   fmt.Sprintf("doc%d", i),
+			Payload: []byte("some payload data that takes up space"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if rotator.Generation() == 0 {
+		t.Error("expected at least one rotation")
+	}
+}
+
+func TestWALRotator_ManualRotate(t *testing.T) {
+	dir := tempDir(t)
+	config := DefaultWALRotatorConfig(dir)
+	rotator, err := NewWALRotator(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rotator.Close()
+
+	rotator.Append(WALEntry{Type: WALEntryIndex, DocID: "d1"})
+	if err := rotator.Rotate(); err != nil {
+		t.Fatal(err)
+	}
+
+	if rotator.Generation() != 1 {
+		t.Errorf("expected generation 1, got %d", rotator.Generation())
+	}
+
+	count, err := rotator.ArchivedCount()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Errorf("expected 1 archived WAL, got %d", count)
+	}
+}
+
+func TestWALRotator_CleanArchive(t *testing.T) {
+	dir := tempDir(t)
+	config := WALRotatorConfig{Dir: dir, MaxSize: 1 << 30}
+	rotator, err := NewWALRotator(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rotator.Close()
+
+	// Create several rotations
+	for i := 0; i < 5; i++ {
+		rotator.Append(WALEntry{Type: WALEntryIndex, DocID: fmt.Sprintf("d%d", i)})
+		rotator.Rotate()
+	}
+
+	count, _ := rotator.ArchivedCount()
+	if count != 5 {
+		t.Fatalf("expected 5 archived, got %d", count)
+	}
+
+	if err := rotator.CleanArchive(2); err != nil {
+		t.Fatal(err)
+	}
+
+	count, _ = rotator.ArchivedCount()
+	if count != 2 {
+		t.Errorf("expected 2 archived after clean, got %d", count)
+	}
+}
+
+func TestWALRotator_WALAccessor(t *testing.T) {
+	dir := tempDir(t)
+	config := DefaultWALRotatorConfig(dir)
+	rotator, err := NewWALRotator(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rotator.Close()
+
+	wal := rotator.WAL()
+	if wal == nil {
+		t.Fatal("expected non-nil WAL")
+	}
+	if wal.Path() == "" {
+		t.Error("expected non-empty WAL path")
 	}
 }
 

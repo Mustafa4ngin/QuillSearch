@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 )
 
@@ -187,6 +188,199 @@ func (w *WAL) SeqNum() uint64 {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.seqNum
+}
+
+// Size returns the current WAL file size in bytes.
+func (w *WAL) Size() (int64, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	if err := w.writer.Flush(); err != nil {
+		return 0, fmt.Errorf("wal flush for size: %w", err)
+	}
+	info, err := w.file.Stat()
+	if err != nil {
+		return 0, fmt.Errorf("wal stat: %w", err)
+	}
+	return info.Size(), nil
+}
+
+// Path returns the WAL file path.
+func (w *WAL) Path() string {
+	return w.path
+}
+
+// WALRotator manages WAL rotation by creating new WAL files when the
+// active WAL exceeds MaxSize bytes. Old WAL files are archived to a
+// subdirectory for potential recovery.
+type WALRotator struct {
+	mu         sync.Mutex
+	dir        string
+	maxSize    int64
+	wal        *WAL
+	generation uint64
+	archiveDir string
+}
+
+// WALRotatorConfig configures WAL rotation behavior.
+type WALRotatorConfig struct {
+	Dir     string
+	MaxSize int64 // maximum WAL size in bytes before rotation
+}
+
+// DefaultWALRotatorConfig returns a config with sensible defaults.
+func DefaultWALRotatorConfig(dir string) WALRotatorConfig {
+	return WALRotatorConfig{
+		Dir:     dir,
+		MaxSize: 64 * 1024 * 1024, // 64 MB
+	}
+}
+
+// NewWALRotator creates a WAL rotator that rotates WAL files at maxSize.
+func NewWALRotator(config WALRotatorConfig) (*WALRotator, error) {
+	if config.MaxSize <= 0 {
+		config.MaxSize = 64 * 1024 * 1024
+	}
+	archiveDir := filepath.Join(config.Dir, "wal_archive")
+	if err := os.MkdirAll(archiveDir, 0755); err != nil {
+		return nil, fmt.Errorf("wal archive mkdir: %w", err)
+	}
+
+	walPath := filepath.Join(config.Dir, "wal.log")
+	wal, err := OpenWAL(walPath)
+	if err != nil {
+		return nil, err
+	}
+
+	return &WALRotator{
+		dir:        config.Dir,
+		maxSize:    config.MaxSize,
+		wal:        wal,
+		archiveDir: archiveDir,
+	}, nil
+}
+
+// WAL returns the current active WAL.
+func (r *WALRotator) WAL() *WAL {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.wal
+}
+
+// Append writes an entry and rotates if the WAL exceeds maxSize.
+func (r *WALRotator) Append(entry WALEntry) (uint64, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	seq, err := r.wal.Append(entry)
+	if err != nil {
+		return 0, err
+	}
+
+	// Check if rotation is needed
+	size, err := r.wal.Size()
+	if err == nil && size >= r.maxSize {
+		if rotErr := r.rotateLocked(); rotErr != nil {
+			return seq, nil // don't fail the append, just skip rotation
+		}
+	}
+
+	return seq, nil
+}
+
+// Rotate forces a WAL rotation, archiving the current WAL and opening a new one.
+func (r *WALRotator) Rotate() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.rotateLocked()
+}
+
+func (r *WALRotator) rotateLocked() error {
+	if err := r.wal.Sync(); err != nil {
+		return fmt.Errorf("wal sync before rotate: %w", err)
+	}
+
+	// Archive current WAL
+	r.generation++
+	archiveName := fmt.Sprintf("wal_%06d.log", r.generation)
+	archivePath := filepath.Join(r.archiveDir, archiveName)
+
+	if err := r.wal.Close(); err != nil {
+		return fmt.Errorf("wal close for rotate: %w", err)
+	}
+
+	currentPath := filepath.Join(r.dir, "wal.log")
+	if err := os.Rename(currentPath, archivePath); err != nil {
+		return fmt.Errorf("wal rename: %w", err)
+	}
+
+	// Open new WAL
+	newWAL, err := OpenWAL(currentPath)
+	if err != nil {
+		return fmt.Errorf("wal open new: %w", err)
+	}
+	r.wal = newWAL
+	return nil
+}
+
+// Generation returns the current rotation generation number.
+func (r *WALRotator) Generation() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.generation
+}
+
+// ArchivedCount returns the number of archived WAL files.
+func (r *WALRotator) ArchivedCount() (int, error) {
+	entries, err := os.ReadDir(r.archiveDir)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) == ".log" {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// CleanArchive removes archived WAL files older than the specified count.
+func (r *WALRotator) CleanArchive(keepCount int) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	entries, err := os.ReadDir(r.archiveDir)
+	if err != nil {
+		return err
+	}
+
+	var logFiles []string
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) == ".log" {
+			logFiles = append(logFiles, filepath.Join(r.archiveDir, e.Name()))
+		}
+	}
+
+	if len(logFiles) <= keepCount {
+		return nil
+	}
+
+	// Remove oldest files (sorted by name which includes generation)
+	toRemove := logFiles[:len(logFiles)-keepCount]
+	for _, path := range toRemove {
+		if err := os.Remove(path); err != nil {
+			return fmt.Errorf("clean archive: %w", err)
+		}
+	}
+	return nil
+}
+
+// Close closes the current active WAL.
+func (r *WALRotator) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.wal.Close()
 }
 
 func encodeWALEntry(e WALEntry) []byte {
