@@ -230,6 +230,8 @@ func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexN
 			docID = remaining[1]
 		}
 		s.handleDocuments(w, r, indexName, docID)
+	case "search":
+		s.handleSearch(w, r, indexName)
 	default:
 		writeError(w, http.StatusNotFound, "endpoint not found")
 	}
