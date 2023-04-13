@@ -197,7 +197,7 @@ func (s *Server) routeRequest(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 1 && parts[0] == "health":
 		s.handleHealth(w, r)
 	case len(parts) == 1 && parts[0] == "indexes":
-		s.handleIndexes(w, r)
+		s.handleIndexesAPI(w, r)
 	case len(parts) >= 2 && parts[0] == "indexes":
 		s.handleIndexRoute(w, r, parts[1], parts[2:])
 	default:
@@ -210,13 +210,19 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
-func (s *Server) handleIndexes(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.IndexNames())
-}
-
 func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexName string, remaining []string) {
-	_, _ = indexName, remaining
-	writeError(w, http.StatusNotFound, "not implemented")
+	if len(remaining) == 0 {
+		switch r.Method {
+		case http.MethodGet:
+			s.handleGetIndex(w, r, indexName)
+		case http.MethodDelete:
+			s.handleDeleteIndex(w, r, indexName)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		}
+		return
+	}
+	writeError(w, http.StatusNotFound, "endpoint not found")
 }
 
 // --- Response helpers ---
