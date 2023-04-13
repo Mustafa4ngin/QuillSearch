@@ -116,6 +116,132 @@ func (s *Server) handleDeleteIndex(w http.ResponseWriter, r *http.Request, name 
 	})
 }
 
+// DocumentRequest is the JSON body for indexing a document.
+type DocumentRequest struct {
+	ID     string            `json:"id"`
+	Fields map[string]string `json:"fields"`
+}
+
+// handleDocuments dispatches document CRUD operations.
+func (s *Server) handleDocuments(w http.ResponseWriter, r *http.Request, indexName, docID string) {
+	s.mu.RLock()
+	eng, ok := s.indexes[indexName]
+	s.mu.RUnlock()
+
+	if !ok {
+		writeError(w, http.StatusNotFound, "index not found: "+indexName)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPost:
+		s.indexDocument(w, r, eng)
+	case http.MethodGet:
+		s.getDocument(w, eng, docID)
+	case http.MethodDelete:
+		s.deleteDocument(w, eng, docID)
+	case http.MethodPut:
+		s.updateDocument(w, r, eng, docID)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (s *Server) indexDocument(w http.ResponseWriter, r *http.Request, eng *engine.Engine) {
+	var req DocumentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+	if req.ID == "" {
+		writeError(w, http.StatusBadRequest, "id is required")
+		return
+	}
+	if len(req.Fields) == 0 {
+		writeError(w, http.StatusBadRequest, "fields are required")
+		return
+	}
+
+	if err := eng.Index(req.ID, req.Fields); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, map[string]string{
+		"status": "indexed",
+		"id":     req.ID,
+	})
+}
+
+func (s *Server) getDocument(w http.ResponseWriter, eng *engine.Engine, docID string) {
+	if docID == "" {
+		writeError(w, http.StatusBadRequest, "document ID is required")
+		return
+	}
+
+	// Use search to find the document by ID
+	results, err := eng.Search(docID, 1)
+	if err != nil || len(results.Hits) == 0 {
+		writeError(w, http.StatusNotFound, "document not found: "+docID)
+		return
+	}
+
+	// Find the exact matching doc
+	for _, hit := range results.Hits {
+		if hit.DocID == docID {
+			writeJSON(w, http.StatusOK, map[string]interface{}{
+				"id":     hit.DocID,
+				"fields": hit.Fields,
+			})
+			return
+		}
+	}
+	writeError(w, http.StatusNotFound, "document not found: "+docID)
+}
+
+func (s *Server) deleteDocument(w http.ResponseWriter, eng *engine.Engine, docID string) {
+	if docID == "" {
+		writeError(w, http.StatusBadRequest, "document ID is required")
+		return
+	}
+
+	ok := eng.Delete(docID)
+	if !ok {
+		writeError(w, http.StatusNotFound, "document not found: "+docID)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status": "deleted",
+		"id":     docID,
+	})
+}
+
+func (s *Server) updateDocument(w http.ResponseWriter, r *http.Request, eng *engine.Engine, docID string) {
+	if docID == "" {
+		writeError(w, http.StatusBadRequest, "document ID is required")
+		return
+	}
+
+	var body struct {
+		Fields map[string]string `json:"fields"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		return
+	}
+
+	if err := eng.Update(docID, body.Fields); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status": "updated",
+		"id":     docID,
+	})
+}
+
 // handleGetIndex handles GET /indexes/:name.
 func (s *Server) handleGetIndex(w http.ResponseWriter, r *http.Request, name string) {
 	s.mu.RLock()

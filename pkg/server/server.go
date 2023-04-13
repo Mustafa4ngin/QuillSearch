@@ -222,7 +222,17 @@ func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexN
 		}
 		return
 	}
-	writeError(w, http.StatusNotFound, "endpoint not found")
+
+	switch remaining[0] {
+	case "docs":
+		docID := ""
+		if len(remaining) > 1 {
+			docID = remaining[1]
+		}
+		s.handleDocuments(w, r, indexName, docID)
+	default:
+		writeError(w, http.StatusNotFound, "endpoint not found")
+	}
 }
 
 // --- Response helpers ---
