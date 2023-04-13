@@ -232,6 +232,8 @@ func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexN
 		s.handleDocuments(w, r, indexName, docID)
 	case "search":
 		s.handleSearch(w, r, indexName)
+	case "suggest":
+		s.handleSuggest(w, r, indexName)
 	default:
 		writeError(w, http.StatusNotFound, "endpoint not found")
 	}
