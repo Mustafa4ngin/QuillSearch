@@ -234,6 +234,8 @@ func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexN
 		s.handleSearch(w, r, indexName)
 	case "suggest":
 		s.handleSuggest(w, r, indexName)
+	case "bulk":
+		s.handleBulk(w, r, indexName)
 	default:
 		writeError(w, http.StatusNotFound, "endpoint not found")
 	}
