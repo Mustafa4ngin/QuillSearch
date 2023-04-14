@@ -172,6 +172,66 @@ func TestHandlers_DeleteDocument_NotFound(t *testing.T) {
 	}
 }
 
+func TestHandlers_HealthWithDocs(t *testing.T) {
+	s := newTestServer()
+	s.CreateIndex("h1", engine.DefaultConfig())
+	eng, _ := s.GetEngine("h1")
+	eng.Index("d1", map[string]string{"body": "test"})
+
+	rr := doRequest(s, "GET", "/health")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+
+	var resp HealthResponse
+	json.NewDecoder(rr.Body).Decode(&resp)
+	if resp.Status != "ok" {
+		t.Errorf("expected status ok, got %q", resp.Status)
+	}
+	if resp.IndexCount != 1 {
+		t.Errorf("expected 1 index, got %d", resp.IndexCount)
+	}
+	if resp.TotalDocs != 1 {
+		t.Errorf("expected 1 doc, got %d", resp.TotalDocs)
+	}
+	if resp.Uptime == "" {
+		t.Error("expected non-empty uptime")
+	}
+}
+
+func TestHandlers_IndexStats(t *testing.T) {
+	s := newTestServer()
+	s.CreateIndex("stats_test", engine.DefaultConfig())
+	eng, _ := s.GetEngine("stats_test")
+	eng.Index("d1", map[string]string{"body": "hello world"})
+	eng.Index("d2", map[string]string{"body": "search engine"})
+
+	rr := doRequest(s, "GET", "/indexes/stats_test/stats")
+	if rr.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rr.Code)
+	}
+
+	var resp IndexStatsResponse
+	json.NewDecoder(rr.Body).Decode(&resp)
+	if resp.Name != "stats_test" {
+		t.Errorf("expected name 'stats_test', got %q", resp.Name)
+	}
+	if resp.DocCount != 2 {
+		t.Errorf("expected 2 docs, got %d", resp.DocCount)
+	}
+	if resp.TermCount == 0 {
+		t.Error("expected non-zero term count")
+	}
+}
+
+func TestHandlers_IndexStats_NotFound(t *testing.T) {
+	s := newTestServer()
+	rr := doRequest(s, "GET", "/indexes/nope/stats")
+	if rr.Code != http.StatusNotFound {
+		t.Errorf("expected 404, got %d", rr.Code)
+	}
+}
+
 func TestHandlers_UpdateDocument(t *testing.T) {
 	s := newTestServer()
 	s.CreateIndex("docs", engine.DefaultConfig())

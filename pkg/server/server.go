@@ -205,9 +205,64 @@ func (s *Server) routeRequest(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// placeholder route handlers (will be expanded in later commits)
+// HealthResponse holds the health check response.
+type HealthResponse struct {
+	Status     string `json:"status"`
+	Uptime     string `json:"uptime"`
+	IndexCount int    `json:"index_count"`
+	TotalDocs  int    `json:"total_docs"`
+}
+
+// IndexStatsResponse holds stats for a single index.
+type IndexStatsResponse struct {
+	Name            string `json:"name"`
+	DocCount        int    `json:"doc_count"`
+	TermCount       int    `json:"term_count"`
+	SuggestionCount int    `json:"suggestion_count"`
+	ScorerType      string `json:"scorer_type"`
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	s.mu.RLock()
+	totalDocs := 0
+	for _, eng := range s.indexes {
+		totalDocs += eng.DocCount()
+	}
+	indexCount := len(s.indexes)
+	s.mu.RUnlock()
+
+	writeJSON(w, http.StatusOK, HealthResponse{
+		Status:     "ok",
+		Uptime:     time.Since(s.started).String(),
+		IndexCount: indexCount,
+		TotalDocs:  totalDocs,
+	})
+}
+
+// handleIndexStats handles GET /indexes/:name/stats.
+func (s *Server) handleIndexStats(w http.ResponseWriter, r *http.Request, indexName string) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "use GET for stats")
+		return
+	}
+
+	s.mu.RLock()
+	eng, ok := s.indexes[indexName]
+	s.mu.RUnlock()
+
+	if !ok {
+		writeError(w, http.StatusNotFound, "index not found: "+indexName)
+		return
+	}
+
+	stats := eng.Stats()
+	writeJSON(w, http.StatusOK, IndexStatsResponse{
+		Name:            indexName,
+		DocCount:        stats.DocCount,
+		TermCount:       stats.TermCount,
+		SuggestionCount: stats.SuggestionCount,
+		ScorerType:      stats.ScorerType,
+	})
 }
 
 func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexName string, remaining []string) {
@@ -236,6 +291,8 @@ func (s *Server) handleIndexRoute(w http.ResponseWriter, r *http.Request, indexN
 		s.handleSuggest(w, r, indexName)
 	case "bulk":
 		s.handleBulk(w, r, indexName)
+	case "stats":
+		s.handleIndexStats(w, r, indexName)
 	default:
 		writeError(w, http.StatusNotFound, "endpoint not found")
 	}
