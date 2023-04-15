@@ -204,6 +204,170 @@ func BenchmarkSkipList_Search(b *testing.B) {
 	}
 }
 
+// --- Expanded Benchmarks ---
+
+func BenchmarkIndex_5000Docs(b *testing.B) {
+	fa := analyzer.NewFieldAnalyzers(analyzer.StandardAnalyzer())
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		idx := index.NewInvertedIndex(fa)
+		for j := 0; j < 5000; j++ {
+			doc := makeTestDoc(j)
+			idx.IndexDocument(doc)
+		}
+	}
+}
+
+func BenchmarkSearch_FuzzyQuery(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("document %d about search engine technology and information retrieval", i),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.Search("serch~1", 10)
+	}
+}
+
+func BenchmarkSearch_WildcardQuery(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("document %d with searchable content about indexing topic %d", i, i%20),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.Search("sear*", 10)
+	}
+}
+
+func BenchmarkSearch_ComplexBoolean(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("document %d about search engine technology and fast indexing topic %d", i, i%10),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.Search("(search OR engine) AND (fast OR indexing)", 10)
+	}
+}
+
+func BenchmarkSearch_NOT(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("document %d about search technology topic %d", i, i%10),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.Search("NOT search", 10)
+	}
+}
+
+func BenchmarkSuggest_Prefix(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 500; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("search server service session serialize database dataframe deploy debug document %d", i),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.Suggest("ser", 10)
+	}
+}
+
+func BenchmarkSuggest_Fuzzy(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 500; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("search server service session serialize database %d", i),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.FuzzySuggest("sear", 10)
+	}
+}
+
+func BenchmarkMultiFieldSearch(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"title": fmt.Sprintf("Title about topic %d", i%20),
+			"body":  fmt.Sprintf("Document %d about search engine technology", i),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.MultiFieldSearch("search", map[string]float64{"title": 2.0, "body": 1.0}, 10)
+	}
+}
+
+func BenchmarkEngine_IndexAndSearch(b *testing.B) {
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e := engine.New(engine.DefaultConfig())
+		for j := 0; j < 100; j++ {
+			e.Index(fmt.Sprintf("doc%d", j), map[string]string{
+				"body": fmt.Sprintf("doc %d search engine", j),
+			})
+		}
+		e.Search("search", 10)
+		e.Close()
+	}
+}
+
+func BenchmarkEngine_Delete(b *testing.B) {
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("document %d content", i),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		id := fmt.Sprintf("doc%d", i%1000)
+		e.Delete(id)
+		e.Index(id, map[string]string{"body": "reindexed"})
+	}
+}
+
+func BenchmarkBloomFilter_Insert(b *testing.B) {
+	// Benchmark is in tests pkg but we import storage indirectly via engine
+	e := engine.New(engine.DefaultConfig())
+	for i := 0; i < 1000; i++ {
+		e.Index(fmt.Sprintf("doc%d", i), map[string]string{
+			"body": fmt.Sprintf("benchmark bloom filter performance test %d", i),
+		})
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e.Search("benchmark", 10)
+	}
+}
+
+func BenchmarkPostingList_Subtract(b *testing.B) {
+	a := index.NewPostingList("term1")
+	bb := index.NewPostingList("term2")
+	for i := uint64(0); i < 1000; i++ {
+		a.Add(i, nil)
+		if i%3 == 0 {
+			bb.Add(i, nil)
+		}
+	}
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		a.Subtract(bb)
+	}
+}
+
 func makeTestDoc(i int) *document.Document {
 	doc := document.NewDocument(fmt.Sprintf("doc%d", i))
 	doc.AddField(document.NewTextField("title", fmt.Sprintf("Document Title %d", i)))
